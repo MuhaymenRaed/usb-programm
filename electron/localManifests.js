@@ -42,33 +42,8 @@ const LOCAL_MANIFESTS = {
     args: ['/VERYSILENT', '/NORESTART'],
   },
 
-  // ── Activation (download-only scripts) ───────────────────────────────────
-  // Microsoft Activation Scripts — official All-In-One .cmd on GitHub.
-  // Activates both Windows and Office; downloaded for the user to run.
-  'activate-windows': {
-    version: 'AIO',
-    url:  'https://raw.githubusercontent.com/massgravel/Microsoft-Activation-Scripts/master/MAS/All-In-One-Version-KL/MAS_AIO.cmd',
-    hash: null,
-    args: [],
-    download: true,
-  },
-  'activate-office': {
-    version: 'AIO',
-    url:  'https://raw.githubusercontent.com/massgravel/Microsoft-Activation-Scripts/master/MAS/All-In-One-Version-KL/MAS_AIO.cmd',
-    hash: null,
-    args: [],
-    download: true,
-  },
-
-  // IDM Activation Script — downloads, installs & activates IDM (official
-  // GitHub repo). Backs the IDM + Activation card.
-  'activate-idm': {
-    version: 'IAS',
-    url:  'https://raw.githubusercontent.com/WindowsAddict/IDM-Activation-Script/master/IAS.cmd',
-    hash: null,
-    args: [],
-    download: true,
-  },
+  // NOTE: activation tools (Windows / Office / IDM) are no longer downloaded —
+  // they ship as .rar archives in the USB software/ folder. See bundledFiles.js.
 
   // ── Cloud storage ────────────────────────────────────────────────────────
   'google-drive': {
