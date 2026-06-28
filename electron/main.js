@@ -49,6 +49,7 @@ const {
 const { hasScoopManifest } = require("./appManifestMap");
 const { hasLocalManifest, getLocalManifest } = require("./localManifests");
 const { hasWingetId, getWingetId } = require("./wingetMap");
+const { hasBundledFile, resolveBundledPath } = require("./bundledFiles");
 const { CancellationToken } = require("./services/cancellationToken");
 const { PauseController } = require("./services/pauseController");
 const { getSystemInfo } = require("./services/systemInfo");
@@ -88,7 +89,7 @@ function createWindow() {
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
-      nodeIntegration: true,
+      nodeIntegration: false, // renderer uses window.serviceFlash (preload) only
       sandbox: false,
     },
   });
@@ -246,8 +247,27 @@ ipcMain.handle("app:download-install", async (event, appId, appName) => {
     if (!sender.isDestroyed()) sender.send("install:progress", data);
   };
 
-  // Download-only scripts/archives (activation kits, debloater, IDM kit, the
-  // NirSoft zip) must NOT go through winget — they are handed to the user.
+  // ── Bundled archives (ship in the USB software/ folder) ─────────────
+  // Activation kits + large offline installers (Office, Driver Booster).
+  // Reveal the .rar in Explorer so the user can extract & run it — no copy
+  // of multi-GB files, no internet, no Defender deleting raw scripts.
+  if (hasBundledFile(appId)) {
+    emit({ appId, appName, stage: "fetching_manifest", percent: 30, message: "Locating file…" });
+    const filePath = resolveBundledPath(appId);
+    if (!filePath) {
+      emit({
+        appId, appName, stage: "error", percent: 0,
+        message: "File not found in the software folder on this drive.",
+      });
+      return { ok: false, source: "bundled", error: "missing" };
+    }
+    shell.showItemInFolder(filePath);
+    emit({ appId, appName, stage: "done", percent: 100, message: "Opened — extract the archive to run" });
+    return { ok: true, source: "bundled", downloaded: true, filePath };
+  }
+
+  // Download-only scripts/archives (debloater, NirSoft zip) must NOT go
+  // through winget — they are handed to the user.
   const localManifest = getLocalManifest(appId);
   const isDownloadOnly = localManifest?.download === true;
   const canWinget = wingetReady && hasWingetId(appId) && !isDownloadOnly;

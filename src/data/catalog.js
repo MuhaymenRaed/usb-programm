@@ -20,7 +20,7 @@ export const APPS = {
 
   // ════════════════════════════ DRIVERS ════════════════════════════
   'driver-booster': {
-    name: 'Driver Booster', version: 'Latest',
+    name: 'Driver Booster', version: 'Portable · Offline',
     desc: 'One-click scan & update for all PC drivers',
     descAr: 'فحص وتحديث جميع تعريفات الجهاز بنقرة واحدة',
     icon: 'ti-rocket', iconColor: '#2DA8F0', iconBg: 'rgba(45,168,240,0.12)',
@@ -43,17 +43,17 @@ export const APPS = {
 
   // ═══════════════════════════ ACTIVATION ══════════════════════════
   'activate-windows': {
-    name: 'Activate Windows', version: 'MAS · Win 10 / 11',
-    desc: 'Microsoft Activation Scripts — download kit', descAr: 'سكربتات تفعيل مايكروسوفت — تنزيل الحزمة',
+    name: 'Activate Windows', version: 'Offline · RAR',
+    desc: 'Microsoft Activation Scripts (extract & run)', descAr: 'سكربتات تفعيل ويندوز (فك الضغط ثم التشغيل)',
     icon: 'ti-brand-windows', iconColor: '#4A9EE8', iconBg: 'rgba(60,140,220,0.12)',
   },
   'activate-office': {
-    name: 'Activate Office', version: 'MAS · All versions',
-    desc: 'Microsoft Activation Scripts — download kit', descAr: 'سكربتات تفعيل مايكروسوفت — تنزيل الحزمة',
+    name: 'Microsoft Office 2019', version: 'Offline · RAR',
+    desc: 'Office 2019 Pro Plus — offline installer', descAr: 'أوفيس 2019 برو بلس — مثبّت دون اتصال',
     icon: 'ti-brand-office', iconColor: '#D83B01', iconBg: 'rgba(216,59,1,0.12)',
   },
   'activate-idm': {
-    name: 'IDM + Activation', version: 'Full kit',
+    name: 'IDM + Activation', version: 'Offline · RAR',
     desc: 'Internet Download Manager with activation', descAr: 'إنترنت داونلود مانجر مع التفعيل',
     icon: 'ti-cloud-download', iconColor: '#E63B2E', iconBg: 'rgba(230,59,46,0.12)',
   },
@@ -136,7 +136,7 @@ export const APPS = {
   'dropbox': {
     name: 'Dropbox', version: 'Latest',
     desc: 'Cloud file storage & sync', descAr: 'تخزين ومزامنة الملفات سحابياً',
-    icon: 'ti-brand-dropbox', iconColor: '#4A9EE8', iconBg: 'rgba(60,140,220,0.12)',
+    icon: 'ti-box', iconColor: '#4A9EE8', iconBg: 'rgba(60,140,220,0.12)',
   },
   'megasync': {
     name: 'MEGAsync', version: 'Latest',
