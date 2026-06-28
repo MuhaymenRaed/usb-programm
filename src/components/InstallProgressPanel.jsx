@@ -58,6 +58,7 @@ export default function InstallProgressPanel() {
   const [paused, setPaused] = useState(new Set());
   const [open, setOpen]         = useState(false);   // window visible (else docked to header button)
   const [maximized, setMaximized] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false); // "cancel all?" guard on X
 
   const [geom, setGeom] = useState(() => ({
     x: Math.max(20, (typeof window !== 'undefined' ? window.innerWidth : 1180) - DEFAULT_W - 24),
@@ -68,6 +69,8 @@ export default function InstallProgressPanel() {
 
   const dismissTimers = useRef(new Map());
   const notifiedRef   = useRef(new Set());
+  const lastStageRef  = useRef(new Map());   // appId → last stage seen (controls auto-open)
+  const suppressedRef = useRef(new Set());   // appIds whose trailing cancel events to ignore
   const dragRef       = useRef(null);
   const notificationsRef = useRef(settings.notifications);
   useEffect(() => { notificationsRef.current = settings.notifications; }, [settings.notifications]);
@@ -77,8 +80,27 @@ export default function InstallProgressPanel() {
     if (!window.serviceFlash?.onInstallProgress) return;
     const cleanup = window.serviceFlash.onInstallProgress((data) => {
       const { appId, stage } = data;
+
+      // After closing via "cancel all", the backend still emits a trailing
+      // 'cancelled' event per app. Ignore those so the window doesn't re-open
+      // and the rows don't reappear. A genuinely new install (active stage)
+      // clears the suppression.
+      if (suppressedRef.current.has(appId)) {
+        if (ACTIVE_STAGES.has(stage)) suppressedRef.current.delete(appId);
+        else return;
+      }
+
       setItems(prev => new Map(prev).set(appId, data));
-      setOpen(true);                       // pop the window open on new activity
+
+      // Only auto-open the window on NEW activity — a fresh download, or a
+      // retry after a previous one finished/failed. Plain progress ticks of an
+      // already-tracked download must NOT re-open it, or the user can never
+      // minimize while a download is running.
+      const prevStage = lastStageRef.current.get(appId);
+      const isNewActivity = !prevStage ||
+        (ACTIVE_STAGES.has(stage) && (prevStage === 'done' || prevStage === 'error' || prevStage === 'cancelled'));
+      lastStageRef.current.set(appId, stage);
+      if (isNewActivity) setOpen(true);
 
       if (ACTIVE_STAGES.has(stage)) notifiedRef.current.delete(appId);
       if (stage === 'done' || stage === 'error' || stage === 'cancelled') {
@@ -117,6 +139,7 @@ export default function InstallProgressPanel() {
   const dismissItem = useCallback((appId) => {
     const t = dismissTimers.current.get(appId);
     if (t) { clearTimeout(t); dismissTimers.current.delete(appId); }
+    lastStageRef.current.delete(appId);
     setItems(prev => { const next = new Map(prev); next.delete(appId); return next; });
   }, []);
 
@@ -132,10 +155,33 @@ export default function InstallProgressPanel() {
   const handleDismissAll = useCallback(() => {
     dismissTimers.current.forEach(t => clearTimeout(t));
     dismissTimers.current.clear();
+    lastStageRef.current.clear();
     setItems(new Map());
     setPaused(new Set());
+    setConfirmClose(false);
     setOpen(false);
   }, []);
+
+  // X button: if anything is still running/paused, ask before cancelling them
+  // (avoids losing a download to a mis-click). Otherwise just close.
+  const handleCloseRequest = useCallback(() => {
+    const hasActive = Array.from(items.values()).some(i => ACTIVE_STAGES.has(i.stage));
+    if (hasActive) setConfirmClose(true);
+    else handleDismissAll();
+  }, [items, handleDismissAll]);
+
+  // Confirmed: cancel every running/paused backend install, then clear & close
+  // immediately. Suppress the trailing 'cancelled' events so the window stays
+  // shut instead of popping back open to show the cancellation.
+  const handleConfirmCancelAll = useCallback(() => {
+    for (const it of items.values()) {
+      if (ACTIVE_STAGES.has(it.stage)) {
+        suppressedRef.current.add(it.appId);
+        window.serviceFlash?.cancelInstall?.(it.appId);
+      }
+    }
+    handleDismissAll();
+  }, [items, handleDismissAll]);
 
   // ── Drag (header) & resize (corner) ─────────────────────────────────────
   const onDragStart = useCallback((e) => {
@@ -197,7 +243,7 @@ export default function InstallProgressPanel() {
             aria-label="Minimize" title={lang === 'ar' ? 'تصغير' : 'Minimize'}>
             <i className="ti ti-minus" />
           </button>
-          <button className="install-modal__iconbtn install-modal__iconbtn--close" onClick={handleDismissAll}
+          <button className="install-modal__iconbtn install-modal__iconbtn--close" onClick={handleCloseRequest}
             aria-label="Close" title={lang === 'ar' ? 'إغلاق' : 'Close'}>
             <i className="ti ti-x" />
           </button>
@@ -229,6 +275,32 @@ export default function InstallProgressPanel() {
       {!maximized && (
         <div className="install-modal__resize" onMouseDown={onResizeStart} aria-hidden="true">
           <i className="ti ti-grip-diagonal" />
+        </div>
+      )}
+
+      {confirmClose && (
+        <div className="install-modal__confirm" role="alertdialog" aria-modal="true">
+          <div className="install-modal__confirm-box">
+            <div className="install-modal__confirm-icon"><i className="ti ti-alert-triangle" /></div>
+            <div className="install-modal__confirm-title">
+              {lang === 'ar' ? 'إلغاء جميع العمليات؟' : 'Cancel all downloads?'}
+            </div>
+            <div className="install-modal__confirm-msg">
+              {lang === 'ar'
+                ? 'سيؤدي الإغلاق إلى إيقاف وإلغاء كل عمليات التنزيل والتثبيت الجارية أو المتوقّفة مؤقتاً.'
+                : 'Closing will stop and cancel every running or paused download.'}
+            </div>
+            <div className="install-modal__confirm-actions">
+              <button className="install-modal__confirm-btn install-modal__confirm-btn--ghost"
+                onClick={() => setConfirmClose(false)}>
+                {lang === 'ar' ? 'متابعة التنزيل' : 'Keep downloading'}
+              </button>
+              <button className="install-modal__confirm-btn install-modal__confirm-btn--danger"
+                onClick={handleConfirmCancelAll}>
+                {lang === 'ar' ? 'نعم، إلغاء الكل' : 'Yes, cancel all'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
