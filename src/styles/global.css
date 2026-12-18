@@ -469,8 +469,13 @@ img {
   text-overflow: ellipsis;
 }
 
+/* The header doubles as the title bar: the window is dragged by it, and Windows
+   takes every click inside a drag area for itself. So everything in it that can
+   be clicked or typed into is exempt — by kind, not by name, so a control added
+   later cannot quietly stop working. */
+.topbar :is(button, input, a, select, textarea, [role='button'], [tabindex]),
+.sidebar__brand :is(button, input, a, [tabindex]),
 .topbar .search,
-.topbar .icon-btn,
 .wc {
   -webkit-app-region: no-drag;
 }

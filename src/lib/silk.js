@@ -102,6 +102,10 @@ void main() {
   float d = dot(p - lean * 0.12, across) - 0.16 * sin(uT[3]);
   float along = dot(p, vec2(-across.y, across.x));
   float beam = exp(-d * d / (0.05 * size)) * (0.78 + 0.22 * sin(uT[4] + along * 1.6));
+  // Around it, a wider glow the colour of the lamp: the warm edge sunlight has
+  // through glass. Strong in the light theme, a whisper in the dark one.
+  float halo = max(exp(-d * d / (0.2 * size)) - beam, 0.0);
+  col = mix(col, uC[4], halo * uDrape.z * 0.32);
   col = mix(col, uC[3], beam * 0.6);
 
   vec2 toHand = p - hand;

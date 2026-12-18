@@ -15,13 +15,14 @@
  *   weave:   how large the haze, the pool and the beam are
  */
 
-// Light: a warm wall, and the beam lighter than the wall — it is light.
+// Light: a champagne wall with depth to it, a bright beam lighter than the wall,
+// and a warm gold lamp — the same light as the dark theme, seen by day.
 const LIGHT = {
-  explore: { colours: ['#f7f0e3', '#f1e2c2', '#f5e1d5', '#fffcf6', '#ffffff', '#eadabb'], turn: 0, weave: 1 },
-  library: { colours: ['#f5f2e6', '#ebe3c6', '#e3e9d6', '#fffdf6', '#ffffff', '#ded9bd'], turn: 0.22, weave: 0.92 },
-  sysinfo: { colours: ['#f2f3f1', '#e0e6eb', '#f0e4cc', '#fdfeff', '#ffffff', '#d7dee5'], turn: -0.2, weave: 1.12 },
-  settings: { colours: ['#f6f1ea', '#ede2d5', '#eee5ef', '#fffcf8', '#ffffff', '#e4d7c8'], turn: 0.14, weave: 0.86 },
-  about: { colours: ['#f8eedb', '#f3dcaa', '#f5dacd', '#fffaf0', '#fffdf6', '#ebd09a'], turn: -0.12, weave: 1.06 },
+  explore: { colours: ['#f4e9d4', '#ecd4a2', '#f1d0bf', '#fffaf0', '#ffc865', '#e3cb9c'], turn: 0, weave: 1 },
+  library: { colours: ['#f1eedc', '#e3d9a8', '#d6e2c4', '#fffdf1', '#f9cf6c', '#d9d0a2'], turn: 0.22, weave: 0.92 },
+  sysinfo: { colours: ['#ecf0f1', '#d1dfea', '#efd9b3', '#fbfdff', '#f5c977', '#c8d5e0'], turn: -0.2, weave: 1.12 },
+  settings: { colours: ['#f3ebe1', '#e8d2bb', '#e6d6ec', '#fffaf4', '#f8c97b', '#dcc8b1'], turn: 0.14, weave: 0.86 },
+  about: { colours: ['#f6e5c4', '#ecc67a', '#f0c9b6', '#fff6e2', '#ffbe4f', '#e2bd78'], turn: -0.12, weave: 1.06 },
 };
 
 const DARK = {
@@ -38,7 +39,7 @@ const DARK = {
 // background (--text-2, --accent-text and their kind in global.css) still have a
 // contrast of 4.5 : 1. They hold for any category colour, and under any light.
 const FINISH = {
-  light: { sheen: 0.7, shade: 0.55, range: [0.63, 0.68, 1.5, 2] },
+  light: { sheen: 0.95, shade: 0.8, range: [0.63, 0.68, 1.5, 2] },
   dark: { sheen: 0.3, shade: 0.6, range: [-1, -0.5, 0.038, 0.08] },
 };
 
@@ -66,10 +67,10 @@ function tinted(base, colour, theme) {
   return [
     ground,
     tone,
-    blend('#ffffff', colour, 0.24),
+    blend('#ffffff', colour, 0.36),
     beamOf(base),
     light,
-    blend('#eadabb', blend('#ffffff', colour, 0.34), 0.5),
+    blend('#e3cb9c', blend('#ffffff', colour, 0.45), 0.5),
   ];
 }
 

@@ -5,6 +5,18 @@ release on GitHub and shown in the app under "What's new" — the English
 section to English users, the Arabic section to Arabic users. See
 [docs/RELEASING.md](docs/RELEASING.md).
 
+## 2.3.2
+
+### English
+
+- The View button at the top of the page opens its menu again.
+- A livelier light theme: a warm golden wall, a brighter beam of light, and a golden lamp that follows your pointer.
+
+### العربية
+
+- زر «العرض» أعلى الصفحة يفتح قائمته من جديد.
+- مظهر فاتح أكثر حيوية: جدار ذهبي دافئ، وشعاع ضوء أسطع، ومصباح ذهبي يتبع مؤشر الفأرة.
+
 ## 2.3.1
 
 ### English
