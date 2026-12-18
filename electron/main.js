@@ -334,12 +334,12 @@ function createWindow() {
     return { action: "deny" };
   });
 
-  // A file dropped anywhere outside the Library drop zone must not navigate the
-  // window to that file — the drop zone reads the paths and handles it itself.
+  // The window shows the app's own page and nothing else. A file dropped
+  // anywhere outside the Library drop zone would otherwise open in its place —
+  // and a page opened here would be handed the app's bridge to the main process.
+  // The drop zone reads the paths and handles them itself.
   mainWindow.webContents.on("will-navigate", (event, url) => {
-    if (!url.startsWith(isDev ? DEV_URL : "file://")) {
-      event.preventDefault();
-    }
+    if (!isOurPage(url)) event.preventDefault();
   });
 
   mainWindow.on("closed", () => {
