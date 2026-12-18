@@ -15,14 +15,15 @@
  *   weave:   how large the haze, the pool and the beam are
  */
 
-// Light: a champagne wall with depth to it, a bright beam lighter than the wall,
-// and a warm gold lamp — the same light as the dark theme, seen by day.
+// Light: the same room at golden hour. A honey wall deepening to bronze-gold,
+// a bright cream beam across it and a lamp brighter than the wall — the dark
+// theme's light, seen by day.
 const LIGHT = {
-  explore: { colours: ['#f4e9d4', '#ecd4a2', '#f1d0bf', '#fffaf0', '#ffc865', '#e3cb9c'], turn: 0, weave: 1 },
-  library: { colours: ['#f1eedc', '#e3d9a8', '#d6e2c4', '#fffdf1', '#f9cf6c', '#d9d0a2'], turn: 0.22, weave: 0.92 },
-  sysinfo: { colours: ['#ecf0f1', '#d1dfea', '#efd9b3', '#fbfdff', '#f5c977', '#c8d5e0'], turn: -0.2, weave: 1.12 },
-  settings: { colours: ['#f3ebe1', '#e8d2bb', '#e6d6ec', '#fffaf4', '#f8c97b', '#dcc8b1'], turn: 0.14, weave: 0.86 },
-  about: { colours: ['#f6e5c4', '#ecc67a', '#f0c9b6', '#fff6e2', '#ffbe4f', '#e2bd78'], turn: -0.12, weave: 1.06 },
+  explore: { colours: ['#efd9aa', '#e6c283', '#eabda3', '#fff6e0', '#fff1cc', '#dcb571'], turn: 0, weave: 1 },
+  library: { colours: ['#eedcab', '#e2c680', '#cbd9a5', '#fffbe6', '#fff3cc', '#d2b46f'], turn: 0.22, weave: 0.92 },
+  sysinfo: { colours: ['#e9e2d2', '#bccfe0', '#e9c88b', '#fbfdff', '#fff4d8', '#c9b48c'], turn: -0.2, weave: 1.12 },
+  settings: { colours: ['#ecd6bb', '#e0b98e', '#d9c0e0', '#fff8f0', '#fff0d6', '#d2aa7e'], turn: 0.14, weave: 0.86 },
+  about: { colours: ['#f0d39b', '#e8ba66', '#eab59c', '#fff3d6', '#fff0c4', '#dcae62'], turn: -0.12, weave: 1.06 },
 };
 
 const DARK = {
@@ -39,7 +40,7 @@ const DARK = {
 // background (--text-2, --accent-text and their kind in global.css) still have a
 // contrast of 4.5 : 1. They hold for any category colour, and under any light.
 const FINISH = {
-  light: { sheen: 0.95, shade: 0.8, range: [0.63, 0.68, 1.5, 2] },
+  light: { sheen: 0.95, shade: 0.8, range: [0.52, 0.57, 1.5, 2] },
   dark: { sheen: 0.3, shade: 0.6, range: [-1, -0.5, 0.038, 0.08] },
 };
 
@@ -70,7 +71,7 @@ function tinted(base, colour, theme) {
     blend('#ffffff', colour, 0.36),
     beamOf(base),
     light,
-    blend('#e3cb9c', blend('#ffffff', colour, 0.45), 0.5),
+    blend('#dcb571', blend('#ffffff', colour, 0.45), 0.5),
   ];
 }
 

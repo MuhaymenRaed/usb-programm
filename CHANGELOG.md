@@ -5,6 +5,16 @@ release on GitHub and shown in the app under "What's new" — the English
 section to English users, the Arabic section to Arabic users. See
 [docs/RELEASING.md](docs/RELEASING.md).
 
+## 2.3.3
+
+### English
+
+- The light theme at golden hour: a honey and amber wall, a bright cream beam of light, a rose-gold glow, and a lamp under your pointer that shines brighter than the wall.
+
+### العربية
+
+- المظهر الفاتح بألوان الغروب الذهبي: جدار بلون العسل والكهرمان، وشعاع ضوء كريمي ساطع، وتوهّج ذهبي وردي، ومصباح يتبع مؤشر الفأرة ويضيء أكثر من الجدار.
+
 ## 2.3.2
 
 ### English

@@ -1,6 +1,6 @@
 {
   "name": "service-flash-usb",
-  "version": "2.3.2",
+  "version": "2.3.3",
   "description": "Sajad Tech — USB software library for PC technicians (offline-first)",
   "author": "Sajad Tech (سجاد تيك)",
   "main": "electron/main.js",
