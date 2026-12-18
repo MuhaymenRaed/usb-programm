@@ -5,6 +5,16 @@ release on GitHub and shown in the app under "What's new" — the English
 section to English users, the Arabic section to Arabic users. See
 [docs/RELEASING.md](docs/RELEASING.md).
 
+## 2.3.1
+
+### English
+
+- Safer window: a file dropped outside the Library drop zone can no longer open in place of the app, and the window never leaves the app's own page.
+
+### العربية
+
+- نافذة أكثر أماناً: لم يعد الملف الذي يُسقط خارج منطقة الإفلات في صفحة المكتبة يُفتح مكان البرنامج، ولا تغادر النافذة صفحة البرنامج أبداً.
+
 ## 2.3.0
 
 ### English
