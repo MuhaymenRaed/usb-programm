@@ -1,15 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { useLang } from '../../context/LangContext.jsx';
 
-// Maps GPU vendor → appId used by the install pipeline. NVIDIA/AMD have no
-// stable standalone installer URL, so they use Driver Booster (covers every
-// GPU); Intel uses its official Driver & Support Assistant.
-const DRIVER_APP_IDS = {
-  nvidia: { appId: 'driver-booster', label: 'Driver Booster' },
-  amd:    { appId: 'driver-booster', label: 'Driver Booster' },
-  intel:  { appId: 'intel-driver',   label: 'Intel Driver & Support' },
-};
-
+/**
+ * Device Info — a pure, read-only hardware report.
+ *
+ * Driver downloading deliberately does NOT live here. Guessing a driver from a
+ * detected GPU meant a network round-trip and a vendor-specific installer that
+ * often didn't match the machine; the fast, reliable path is Windows Update plus
+ * the driver folder on the drive. This page reports what the machine is, and
+ * nothing else — which is why it renders instantly.
+ */
 export default function SystemInfoTab() {
   const { t, lang } = useLang();
   const [info,    setInfo]    = useState(null);
@@ -34,11 +34,6 @@ export default function SystemInfoTab() {
       setLoading(false);
     });
   }, []);
-
-  const downloadDriver = (vendor) => {
-    const entry = DRIVER_APP_IDS[vendor];
-    if (entry) window.serviceFlash?.downloadAndInstall(entry.appId, entry.label);
-  };
 
   if (loading) return <SysInfoSkeleton />;
   if (error)   return <SysInfoError   message={error} lang={lang} />;
@@ -114,18 +109,6 @@ export default function SystemInfoTab() {
             icon="ti-device-tv"
             label={lang === 'ar' ? 'المعالج الرسومي' : 'Graphics'}
             accent="green"
-            action={
-              DRIVER_APP_IDS[gpu.vendor] ? (
-                <button
-                  className="sysinfo-driver-btn"
-                  onClick={() => downloadDriver(gpu.vendor)}
-                  title={`Install ${DRIVER_APP_IDS[gpu.vendor].label}`}
-                >
-                  <i className="ti ti-download" />
-                  {lang === 'ar' ? 'تحميل المشغّل' : 'Install Driver'}
-                </button>
-              ) : null
-            }
           >
             <InfoRow label={lang === 'ar' ? 'الاسم' : 'Name'} value={gpu.name} bold />
             {gpu.vramGB && (
@@ -152,8 +135,10 @@ export default function SystemInfoTab() {
           ))}
         </InfoCard>
 
-        {/* Motherboard */}
-        <InfoCard icon="ti-circuit-board" label={lang === 'ar' ? 'اللوحة الأم' : 'Motherboard'} accent="amber">
+        {/* Motherboard. The glyph must exist in the bundled Tabler 2.47 webfont
+            — a name that isn't in it renders as an empty box rather than
+            failing loudly, which is how this card lost its icon before. */}
+        <InfoCard icon="ti-devices-pc" label={lang === 'ar' ? 'اللوحة الأم' : 'Motherboard'} accent="amber">
           {board.manufacturer && (
             <InfoRow label={lang === 'ar' ? 'الصانع' : 'Maker'} value={board.manufacturer} bold />
           )}
@@ -189,7 +174,7 @@ export default function SystemInfoTab() {
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 
-function InfoCard({ icon, label, accent = 'amber', children, action }) {
+function InfoCard({ icon, label, accent = 'amber', children }) {
   return (
     <div className={`sysinfo-card sysinfo-card--${accent}`}>
       <div className="sysinfo-card__header">
@@ -197,7 +182,6 @@ function InfoCard({ icon, label, accent = 'amber', children, action }) {
           <i className={`ti ${icon}`} aria-hidden="true" />
         </div>
         <span className="sysinfo-card__label">{label}</span>
-        {action && <div className="sysinfo-card__action">{action}</div>}
       </div>
       <div className="sysinfo-card__body">
         {children}

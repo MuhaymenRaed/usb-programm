@@ -2,22 +2,43 @@ import React, { createContext, useContext, useState, useCallback, useEffect } fr
 
 /**
  * App-wide user preferences, persisted to localStorage so they survive
- * restarts. These are *real* settings with observable effects:
- *   notifications     — gates native OS notifications for download status
- *   nvmeOptimization  — applies/reverts a reversible SSD/NVMe link-power tweak
+ * restarts and updates. These are *real* settings with observable effects:
+ *
+ *   notifications     a desktop alert when downloads finish
+ *   movingBackground  the living background moves (off: it holds still)
+ *   viewShape         how programs are drawn: icons, circles, honeycomb…
+ *   viewSize          small, medium or large
  */
 
 const STORAGE_KEY = 'serviceFlash.settings';
 
+export const VIEW_SHAPES = ['icons', 'circles', 'honeycomb', 'cards', 'list'];
+export const VIEW_SIZES = ['small', 'medium', 'large'];
+
 const DEFAULTS = {
   notifications: true,
-  nvmeOptimization: false,
+  movingBackground: true,
+  viewShape: 'icons',
+  viewSize: 'medium',
 };
+
+/**
+ * Only known settings, each with a value that still exists. A choice saved by
+ * another version of the app must never leave a page that draws nothing.
+ */
+function clean(saved) {
+  const next = { ...DEFAULTS };
+  for (const key of ['notifications', 'movingBackground']) {
+    if (typeof saved?.[key] === 'boolean') next[key] = saved[key];
+  }
+  if (VIEW_SHAPES.includes(saved?.viewShape)) next.viewShape = saved.viewShape;
+  if (VIEW_SIZES.includes(saved?.viewSize)) next.viewSize = saved.viewSize;
+  return next;
+}
 
 function loadSettings() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? { ...DEFAULTS, ...JSON.parse(raw) } : { ...DEFAULTS };
+    return clean(JSON.parse(localStorage.getItem(STORAGE_KEY)));
   } catch {
     return { ...DEFAULTS };
   }

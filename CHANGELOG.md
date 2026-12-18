@@ -1,0 +1,24 @@
+# Changes
+
+Each version has a `## x.y.z` heading. Its notes are published with the
+release on GitHub and shown in the app under "What's new" — the English
+section to English users, the Arabic section to Arabic users. See
+[docs/RELEASING.md](docs/RELEASING.md).
+
+## 2.3.0
+
+### English
+
+- Choose how programs are shown: icons, circles, honeycomb, cards or a list, each in three sizes. The app remembers your choice.
+- Small categories now share a row, so a wide window is never half empty.
+- A calm, living background: a soft beam of light that follows your pointer.
+- Sharper program icons.
+- The app now updates itself. It tells you when a new version is ready, downloads it only when you say so, and installs it with one restart. Your programs and settings stay as they are.
+
+### العربية
+
+- اختر طريقة عرض البرامج: أيقونات أو دوائر أو خلية نحل أو بطاقات أو قائمة، وكل منها بثلاثة أحجام. ويتذكر البرنامج اختيارك.
+- الفئات الصغيرة تتشارك الآن صفاً واحداً، فلا تبقى نصف النافذة الواسعة فارغة.
+- خلفية حيّة هادئة: شعاع ضوء ناعم يتبع مؤشر الفأرة.
+- أيقونات برامج أوضح.
+- البرنامج يحدّث نفسه الآن: يخبرك عند توفر إصدار جديد، ولا ينزّله إلا بإذنك، ثم يثبّته بإعادة تشغيل واحدة. برامجك وإعداداتك تبقى كما هي.

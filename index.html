@@ -1,15 +1,23 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' data: https://fonts.googleapis.com https://fonts.gstatic.com https://cdn.jsdelivr.net;" />
+    <!--
+      Strict, fully-offline CSP. No remote origins at all: no font CDN, no
+      script host, no image host. Everything the UI needs (the icon webfont,
+      extracted program icons as data: URLs) is bundled or generated locally,
+      which is what lets the app run on a machine that has never had internet.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" type="image/png" href="./icon.png" />
-    <link rel="shortcut icon" href="./icon.ico" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,300..700;1,14..32,300..700&family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet" />
-    <title>Service Flash USB — سجاد التقني</title>
+    <meta name="color-scheme" content="dark light" />
+    <title>Sajad Tech — سجاد تيك</title>
+    <!-- Blocking, external (the CSP forbids inline): applies the saved theme
+         and direction before the first paint. -->
+    <script src="./theme-boot.js"></script>
   </head>
   <body>
     <div id="root"></div>

@@ -1,69 +1,47 @@
 {
   "name": "service-flash-usb",
-  "version": "1.0.0",
-  "description": "Sajjad Tech — Service Flash USB Software Manager",
-  "author": "Sajjad Tech (سجاد التقني)",
+  "version": "2.3.0",
+  "description": "Sajad Tech — USB software library for PC technicians (offline-first)",
+  "author": "Sajad Tech (سجاد تيك)",
   "main": "electron/main.js",
   "homepage": "./",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MuhaymenRaed/usb-programm.git"
+  },
   "private": true,
   "scripts": {
+    "postinstall": "node scripts/stamp-dev-icon.cjs || exit 0",
+    "predev": "node scripts/stamp-dev-icon.cjs",
     "dev": "cross-env NODE_OPTIONS=--no-deprecation concurrently -k \"vite\" \"npm:electron:dev\"",
     "electron:dev": "wait-on tcp:5173 && cross-env NODE_ENV=development electron .",
     "build": "vite build",
     "preview": "vite preview",
-    "build:electron": "vite build && electron-builder",
-    "dist": "npm run build && electron-builder --publish=never"
+    "brand": "electron scripts/make-brand-assets.cjs",
+    "build:electron": "vite build && electron-builder --config electron-builder.config.js",
+    "dist": "npm run build && electron-builder --config electron-builder.config.js --publish=never",
+    "dist:full": "npm run dist",
+    "dist:lite": "cross-env SF_BUNDLE_LIBRARY=0 npm run dist",
+    "pack": "npm run build && electron-builder --config electron-builder.config.js --dir",
+    "test": "node --test \"tests/**/*.test.cjs\"",
+    "release:verify": "node scripts/release.cjs verify"
   },
   "dependencies": {
+    "electron-log": "^5.4.4",
+    "electron-updater": "^6.8.11",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"
   },
   "devDependencies": {
+    "@fontsource/ibm-plex-sans-arabic": "^5.3.1",
     "@tabler/icons-webfont": "^2.47.0",
     "@vitejs/plugin-react": "^6.0.3",
     "concurrently": "^8.2.2",
     "cross-env": "^7.0.3",
     "electron": "^42.4.1",
     "electron-builder": "^26.15.3",
+    "rcedit": "^5.0.2",
     "vite": "^8.0.16",
     "wait-on": "^7.2.0"
-  },
-  "build": {
-    "appId": "iq.sajjadtech.serviceflash",
-    "productName": "Service Flash USB",
-    "files": [
-      "dist/**/*",
-      "electron/**/*",
-      "public/icon.ico",
-      "public/icon.png"
-    ],
-    "extraResources": [
-      {
-        "from": "public/icon.png",
-        "to": "icon.png"
-      },
-      {
-        "from": "public/icon.ico",
-        "to": "icon.ico"
-      }
-    ],
-    "directories": {
-      "buildResources": "public",
-      "output": "release"
-    },
-    "win": {
-      "target": "nsis",
-      "icon": "public/icon.ico",
-      "requestedExecutionLevel": "requireAdministrator"
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
-      "installerIcon": "public/icon.ico",
-      "uninstallerIcon": "public/icon.ico",
-      "installerHeaderIcon": "public/icon.ico",
-      "shortcutName": "Sajad Service USB",
-      "include": "build/installer.nsh"
-    }
   }
 }

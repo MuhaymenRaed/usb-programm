@@ -1,0 +1,289 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   Updates of the app itself
+   ───────────────────────────────────────────────────────────────────────────
+   One small card at the foot of the sidebar (components/UpdateCard.jsx). Gold
+   glass, because it is news about the app and not one more program in the list;
+   no larger than it has to be, because the categories above give it their room.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.updcard {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 6px 10px 10px;
+  padding: 12px 13px 13px;
+  border-radius: 18px;
+  corner-shape: squircle;
+  background: var(--glass-gold);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+  animation: enter 260ms var(--ease-out);
+}
+
+.updcard[data-kind='error'] {
+  background: var(--glass-strong);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.updcard__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.updcard__head > i {
+  flex: 0 0 auto;
+  font-size: 17px;
+  color: var(--accent-text);
+}
+
+.updcard[data-kind='updated'] .updcard__head > i {
+  color: var(--ok-text);
+}
+
+.updcard[data-kind='error'] .updcard__head > i {
+  color: var(--danger-text);
+}
+
+.updcard__title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.35;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.updcard__percent {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.updcard__text {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+
+.updcard__text.is-warning {
+  color: var(--danger-text);
+}
+
+.updcard__row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.updcard__meta {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.updcard__btn {
+  height: 29px;
+  padding: 0 11px;
+  border-radius: 99px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  transition: background var(--fast), color var(--fast), filter var(--fast);
+}
+
+.updcard__btn:hover {
+  background: var(--glass-strong);
+  color: var(--text);
+}
+
+.updcard__btn--main,
+.updcard__btn--main:hover {
+  padding: 0 14px;
+  background: var(--accent-grad);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.updcard__btn--main:hover {
+  filter: brightness(1.07);
+}
+
+.updcard__row > .updcard__btn:last-child:not(.updcard__btn--main) {
+  margin-inline-start: auto;
+}
+
+.updcard__link {
+  align-self: flex-start;
+  margin: -5px 0 0 25px;
+  margin-inline: 25px 0;
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--accent-line);
+  text-underline-offset: 3px;
+}
+
+.updcard__link:hover {
+  text-decoration-color: currentColor;
+}
+
+.updcard__close {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+.updcard__close:hover {
+  background: var(--glass-strong);
+  color: var(--text);
+}
+
+.updcard__bar {
+  position: relative;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--line-strong);
+  overflow: hidden;
+  transition: --p 900ms linear; /* one report a second: never a jump */
+}
+
+/* Fills from the side reading starts on, in either language. */
+.updcard__bar::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: calc(var(--p) * 1%);
+  border-radius: inherit;
+  background: var(--accent-grad);
+}
+
+/* ── After "Later": the version number keeps the news ── */
+
+.sidebar__version--new {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 99px;
+  background: var(--glass-gold);
+  color: var(--accent-text);
+  font-weight: 650;
+}
+
+.sidebar__version--new:hover {
+  filter: brightness(1.06);
+}
+
+/* ── On a narrow window: behind an icon of the rail ── */
+
+.updrail {
+  margin: 0 auto 8px;
+  background: var(--glass-gold);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+  color: var(--accent-text);
+}
+
+.updpop,
+.updnotes {
+  position: fixed;
+  inset: auto;
+  position-area: inline-end span-block-start;
+  position-try-fallbacks: flip-inline, flip-block;
+  margin: 0;
+  margin-inline-start: 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-float);
+  opacity: 0;
+  translate: 0 6px;
+  transition: opacity 160ms var(--ease), translate 220ms var(--ease-out), display 220ms allow-discrete,
+    overlay 220ms allow-discrete;
+  -webkit-app-region: no-drag;
+}
+
+.updpop:popover-open,
+.updnotes:popover-open {
+  opacity: 1;
+  translate: 0 0;
+}
+
+@starting-style {
+  .updpop:popover-open,
+  .updnotes:popover-open {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+.updpop {
+  width: 256px;
+  padding: 0;
+  border-radius: 18px;
+}
+
+.updpop .updcard {
+  margin: 0;
+  background: transparent;
+  box-shadow: none;
+  animation: none;
+}
+
+/* ── "What's new" ── */
+
+.updnotes {
+  width: 320px;
+  max-height: min(380px, 60vh);
+  padding: 16px 18px 18px;
+  border-radius: 18px;
+  overflow-y: auto;
+}
+
+.updnotes__title {
+  margin-bottom: 10px;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.updnotes__list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.updnotes__list li {
+  position: relative;
+  padding-inline-start: 16px;
+}
+
+.updnotes__list li::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 1px;
+  top: 0.55em;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ring);
+}

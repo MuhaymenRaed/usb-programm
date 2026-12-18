@@ -1,15 +1,19 @@
 const {
   app,
   BrowserWindow,
+  dialog,
   ipcMain,
+  nativeImage,
+  net,
+  screen,
   shell,
   Notification,
 } = require("electron");
 const path = require("path");
 const fs = require("fs");
-const { execFile, execFileSync } = require("child_process");
+const { fileURLToPath } = require("url");
 
-// App icon (amber bolt) used for the window, taskbar and Alt-Tab.
+// App icon (the Sajad Tech portrait) used for the window, taskbar and Alt-Tab.
 //
 // We resolve the on-disk icon FILE PATH and hand that straight to Electron
 // rather than a nativeImage. Why this matters on Windows:
@@ -20,8 +24,11 @@ const { execFile, execFileSync } = require("child_process");
 //     size, so we prefer .ico on Windows.
 //  2. In a packaged build the electron files live inside app.asar, which can't
 //     supply an icon to the OS, so the .ico/.png are shipped as unpacked
-//     resources (see extraResources in package.json) and loaded from
-//     resourcesPath; falls back to ./public in dev.
+//     resources (see extraResources in electron-builder.config.js) and loaded
+//     from resourcesPath; falls back to ./public in dev.
+//  3. Windows caches icons by file path. The packaged icon therefore has a name
+//     of its own: under the old name, a PC that once cached the previous icon
+//     went on drawing it. A future redesign should ship under a new name too.
 function resolveIconPath() {
   const dirs = app.isPackaged
     ? [process.resourcesPath, path.join(__dirname, "..", "public")]
@@ -29,7 +36,7 @@ function resolveIconPath() {
   // Prefer the multi-size .ico on Windows; PNG elsewhere (macOS/Linux).
   const names =
     process.platform === "win32"
-      ? ["icon.ico", "icon.png"]
+      ? ["sajad-tech.ico", "icon.ico", "icon.png"]
       : ["icon.png", "icon.ico"];
   for (const dir of dirs) {
     for (const name of names) {
@@ -41,47 +48,203 @@ function resolveIconPath() {
 }
 const APP_ICON_PATH = resolveIconPath();
 
-const { installApp } = require("./services/installPipeline");
-const {
-  installViaWinget,
-  isWingetAvailable,
-} = require("./services/wingetInstaller");
-const { hasScoopManifest } = require("./appManifestMap");
-const { hasLocalManifest, getLocalManifest } = require("./localManifests");
-const { hasWingetId, getWingetId } = require("./wingetMap");
-const { hasBundledFile, resolveBundledPath } = require("./bundledFiles");
+/** The name people see — title bar, notifications, error boxes. */
+const PRODUCT_NAME = "Sajad Tech";
+
+/**
+ * Pin where settings live, once and for all.
+ *
+ * Electron derives userData from package.json (`productName`, else `name`),
+ * so renaming the product — which is exactly what the Sajad Tech rebrand
+ * did — would silently move it, and every technician would lose their theme,
+ * language and preferences on the next update. Every version so far stored
+ * them under the package name, so that is the folder, forever.
+ * (Development keeps Electron's default, which is the same folder unless a
+ * harness overrides it.)
+ */
+const USER_DATA_DIR_NAME = "service-flash-usb";
+if (app.isPackaged) {
+  app.setPath("userData", path.join(app.getPath("appData"), USER_DATA_DIR_NAME));
+}
+
 const { CancellationToken } = require("./services/cancellationToken");
-const { PauseController } = require("./services/pauseController");
+const { Downloads } = require("./services/downloads");
+const {
+  APP_ID,
+  DEV_APP_ID,
+  INSTALL_GUID,
+  TOAST_CLSID,
+  shortcutDirs,
+  repairShortcuts,
+} = require("./services/shellIdentity");
 const { getSystemInfo } = require("./services/systemInfo");
-
-// One token / pause controller per active install; keyed by appId
-const activeTokens = new Map();
-const activePauses = new Map();
-
-// Whether winget is usable on this machine — probed once at startup.
-let wingetReady = false;
+const {
+  scanCatalog,
+  getOfflineApp,
+  cleanName,
+} = require("./services/offlineCatalog");
+const { getFileIconDataUrl } = require("./services/fileIcons");
+const library = require("./services/library");
+const { Updates, readFeed } = require("./services/updates");
+const { createUpdateLog } = require("./services/updateLog");
+const { isInstalledCopy } = require("./services/installedCopy");
+const updateConfig = require("./updateConfig");
 
 const isDev = process.env.NODE_ENV === "development";
 
+/**
+ * Nothing in the main process may fail silently.
+ *
+ * A packaged Electron app has no console: when main throws, the process exits
+ * and the user sees a shortcut that does nothing at all — no window, no error,
+ * nothing to report. (That is exactly what a stray newline inside a string
+ * literal once did to this app: `require` threw before the first window was
+ * ever created.) A message box costs nothing while everything
+ * works, and turns "it just doesn't open" into a sentence someone can act on.
+ */
+function reportFatal(scope, err) {
+  const detail = `${scope}: ${err?.stack || err?.message || err}`;
+  console.error(detail);
+  try {
+    dialog.showErrorBox(`${PRODUCT_NAME} could not start`, detail);
+  } catch {
+    /* the dialog module itself is unavailable — the log line is all we have */
+  }
+}
+
+process.on("uncaughtException", (err) => reportFatal("Unexpected error", err));
+process.on("unhandledRejection", (err) => console.error("[unhandledRejection]", err));
+
 // Set AUMI before the app is ready — Windows locks taskbar identity at that point.
-// The exe manifest (requireAdministrator) ensures only one process ever runs,
-// so there is no elevation-relaunch path to break the taskbar association.
+// Never change this id: Windows ties taskbar pins and notifications to it, and
+// the installer derives its upgrade identity from the same appId.
+// Running from source gets an id of its own, so a development run can never
+// answer for the installed app on the taskbar (see services/shellIdentity.js).
 if (process.platform === "win32") {
-  app.setAppUserModelId("iq.sajjadtech.serviceflash");
+  app.setAppUserModelId(app.isPackaged ? APP_ID : DEV_APP_ID);
+  if (app.isPackaged) app.setToastActivatorCLSID(TOAST_CLSID);
+}
+
+/**
+ * Makes the Start Menu and taskbar shortcuts show our icon.
+ *
+ * Reading shortcuts costs a noticeable moment, and only the first launch after
+ * an update has anything to repair — so that one launch does it before the
+ * window exists (the taskbar picks its icon when the window appears), and every
+ * other launch checks later, once the app is idle.
+ */
+function repairTaskbarIdentity() {
+  if (process.platform !== "win32" || !app.isPackaged || !APP_ICON_PATH) return;
+
+  const marker = path.join(app.getPath("userData"), "shell-identity.json");
+  const run = () => {
+    try {
+      const { fixed, released } = repairShortcuts({
+        shell,
+        dirs: shortcutDirs(app.getPath("appData")),
+        exePath: process.execPath,
+        iconPath: APP_ICON_PATH,
+      });
+      if (fixed.length + released.length > 0) {
+        console.log("[identity] shortcuts fixed:", fixed, "released:", released);
+      }
+      fs.writeFileSync(marker, JSON.stringify({ version: app.getVersion() }));
+    } catch (err) {
+      console.warn("[identity]", err.message);
+    }
+  };
+
+  let seen = null;
+  try {
+    seen = JSON.parse(fs.readFileSync(marker, "utf8")).version;
+  } catch {
+    /* never ran here */
+  }
+  if (seen === app.getVersion()) setTimeout(run, 4000);
+  else run();
 }
 
 /* ── Window ───────────────────────────────────────────────────────── */
 
 let mainWindow;
 
+/** The one page this app consists of. */
+const DEV_URL = "http://localhost:5173";
+const INDEX_FILE = path.join(__dirname, "..", "dist", "index.html");
+
+const WINDOW_STATE_FILE = () => path.join(app.getPath("userData"), "window-state.json");
+
+/**
+ * The window's size and place, fitted to the screen it opens on.
+ *
+ * A fixed 1240×780 with a 940×600 minimum is larger than the usable area of a
+ * 1366×768 laptop at 125 % scaling (about 1093×580 once the taskbar is
+ * subtracted) — the window opened taller than the screen and could not be
+ * shrunk to fit. So the default is a share of the work area, the minimum never
+ * exceeds it, and the last size and position are remembered — but only reused
+ * while they still land on a screen that exists.
+ */
+function windowBounds() {
+  const area = screen.getPrimaryDisplay().workArea;
+  const min = { width: Math.min(820, area.width), height: Math.min(540, area.height) };
+  const fallback = {
+    width: Math.max(min.width, Math.min(1280, Math.round(area.width * 0.88))),
+    height: Math.max(min.height, Math.min(820, Math.round(area.height * 0.9))),
+  };
+
+  let saved = null;
+  try {
+    saved = JSON.parse(fs.readFileSync(WINDOW_STATE_FILE(), "utf8"));
+  } catch {
+    /* first run, or unreadable — use the default */
+  }
+
+  if (saved && Number.isFinite(saved.width) && Number.isFinite(saved.height)) {
+    const display = screen.getDisplayMatching({
+      x: saved.x ?? area.x,
+      y: saved.y ?? area.y,
+      width: saved.width,
+      height: saved.height,
+    });
+    const wa = display.workArea;
+    const width = Math.min(Math.max(saved.width, min.width), wa.width);
+    const height = Math.min(Math.max(saved.height, min.height), wa.height);
+    const onScreen = Number.isFinite(saved.x) && Number.isFinite(saved.y) &&
+      saved.x >= wa.x - 40 && saved.y >= wa.y - 10 &&
+      saved.x + 120 <= wa.x + wa.width && saved.y + 40 <= wa.y + wa.height;
+    return {
+      min,
+      bounds: onScreen ? { x: saved.x, y: saved.y, width, height } : { width, height },
+      maximized: Boolean(saved.maximized),
+    };
+  }
+
+  return { min, bounds: fallback, maximized: false };
+}
+
+function rememberWindowState(win) {
+  if (!win || win.isDestroyed() || win.isMinimized()) return;
+  try {
+    const maximized = win.isMaximized();
+    const bounds = maximized ? win.getNormalBounds() : win.getBounds();
+    fs.writeFileSync(WINDOW_STATE_FILE(), JSON.stringify({ ...bounds, maximized }));
+  } catch {
+    /* a lost window size is not worth an error */
+  }
+}
+
 function createWindow() {
+  const { min, bounds, maximized } = windowBounds();
+
   mainWindow = new BrowserWindow({
-    width: 1180,
-    height: 740,
-    minWidth: 960,
-    minHeight: 600,
-    backgroundColor: "#0C0C14",
-    frame: false, // custom themed title bar (see TitleBar.jsx)
+    ...bounds,
+    minWidth: min.width,
+    minHeight: min.height,
+    title: PRODUCT_NAME,
+    backgroundColor: "#141316",
+    frame: false, // the page header is the title bar (TopBar.jsx + WindowControls.jsx)
+    show: false, // revealed on ready-to-show — no white flash
+    autoHideMenuBar: true,
     // Pass the icon file path (multi-size .ico on Windows) so the taskbar shows
     // our icon instead of Electron's default. Only set it when we actually found
     // a file — an empty/invalid icon forces Electron's default.
@@ -91,17 +254,70 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false, // renderer uses window.serviceFlash (preload) only
       sandbox: false,
+      spellcheck: false,
+      backgroundThrottling: false, // keep progress bars smooth when minimised
     },
   });
 
+  mainWindow.once("ready-to-show", () => {
+    if (maximized) mainWindow.maximize();
+    mainWindow.show();
+  });
+
+  // Remember size and place for next time — on close, and (debounced) as the
+  // window is moved, so a crash or a power cut does not lose it either.
+  let saveTimer = null;
+  const saveSoon = () => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => rememberWindowState(mainWindow), 600);
+  };
+  mainWindow.on("resize", saveSoon);
+  mainWindow.on("move", saveSoon);
+  mainWindow.on("close", (event) => {
+    clearTimeout(saveTimer);
+    rememberWindowState(mainWindow);
+    // Quitting mid-copy would leave half a setup file in Downloads that looks
+    // like a whole one. Ask, then stop cleanly.
+    if (downloads.active > 0) {
+      event.preventDefault();
+      confirmQuitWhileDownloading(mainWindow);
+    }
+  });
+
+  // A window that never paints looks identical to a window that never opened.
+  // Show it anyway after a moment so the failure is visible and reportable.
+  const revealTimer = setTimeout(() => {
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) mainWindow.show();
+  }, 5000);
+  mainWindow.once("closed", () => clearTimeout(revealTimer));
+
   if (isDev) {
-    mainWindow.loadURL("http://localhost:5173");
+    mainWindow.loadURL(DEV_URL);
+  } else if (!fs.existsSync(INDEX_FILE)) {
+    reportFatal("The interface is missing", new Error(`${INDEX_FILE} was not installed.`));
   } else {
-    mainWindow.loadFile(path.join(__dirname, "..", "dist", "index.html"));
+    mainWindow.loadFile(INDEX_FILE);
   }
 
-  // Reassert the icon after the window exists (helps the taskbar pick it up).
+  mainWindow.webContents.on("did-fail-load", (_event, code, description, url) => {
+    // -3 is ERR_ABORTED, which every cancelled sub-resource reports; only a
+    // failure of the page itself is worth surfacing.
+    if (code === -3) return;
+    reportFatal("The interface failed to load", new Error(`${description} (${code}) — ${url}`));
+  });
+
+  // Reassert the icon after the window exists (helps the taskbar pick it up),
+  // and say what a pin made from this window should show and launch.
   if (APP_ICON_PATH) mainWindow.setIcon(APP_ICON_PATH);
+  if (APP_ICON_PATH && process.platform === "win32" && app.isPackaged) {
+    mainWindow.setAppDetails({
+      appId: APP_ID,
+      appIconPath: APP_ICON_PATH,
+      appIconIndex: 0,
+      relaunchCommand: `"${process.execPath}"`,
+      relaunchDisplayName: PRODUCT_NAME,
+    });
+  }
 
   // Keep the renderer's maximize/restore button in sync with the real state
   mainWindow.on("maximize", () =>
@@ -111,16 +327,124 @@ function createWindow() {
     mainWindow.webContents.send("window:maximized", false),
   );
 
+  // Never let the renderer navigate away or spawn browser windows — every
+  // outbound link goes through the OS default browser instead.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/i.test(url)) shell.openExternal(url);
+    return { action: "deny" };
+  });
+
+  // A file dropped anywhere outside the Library drop zone must not navigate the
+  // window to that file — the drop zone reads the paths and handles it itself.
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (!url.startsWith(isDev ? DEV_URL : "file://")) {
+      event.preventDefault();
+    }
+  });
+
   mainWindow.on("closed", () => {
     mainWindow = null;
   });
 }
 
-app.whenReady().then(async () => {
-  // Probe winget once; the install handler routes through it when available.
-  wingetReady = await isWingetAvailable();
+/** What the page is written in right now: "ar" or "en". */
+const interfaceLanguage = (win) =>
+  win.webContents.executeJavaScript("document.documentElement.lang").catch(() => "en");
 
-  createWindow();
+let askingToQuit = false;
+
+async function confirmQuitWhileDownloading(win) {
+  if (askingToQuit) return;
+  askingToQuit = true;
+  try {
+    const ar = (await interfaceLanguage(win)) === "ar";
+    const { response } = await dialog.showMessageBox(win, {
+      type: "warning",
+      title: PRODUCT_NAME,
+      message: ar ? "ما زال التنزيل جارياً" : "Downloads are still running",
+      detail: ar
+        ? "إغلاق البرنامج الآن يلغي التنزيلات التي لم تكتمل."
+        : "Closing now cancels the downloads that have not finished.",
+      buttons: ar ? ["متابعة التنزيل", "إغلاق وإلغاء"] : ["Keep downloading", "Close and cancel"],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    });
+    if (response !== 1) return;
+    downloads.cancelAll();
+    await downloads.idle();
+    if (!win.isDestroyed()) win.destroy();
+  } finally {
+    askingToQuit = false;
+  }
+}
+
+const sendToWindow = (channel, payload) => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(channel, payload);
+  }
+};
+
+// Single instance: a second launch focuses the existing window instead of
+// starting a rival copy that would fight over the install queue.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  });
+}
+
+/**
+ * Gets the library ready, once per launch, before anything reads it:
+ *
+ *   1. finish an update that was interrupted while the library was parked
+ *   2. take in whatever the setup shipped (only what is missing — the
+ *      technician's own files are never overwritten)
+ *   3. provision the category scaffold on a first run
+ *
+ * The catalog handlers wait for this, so the first list the window shows is
+ * already the complete one instead of an empty library that fills in later.
+ */
+let libraryReady = Promise.resolve();
+
+async function prepareLibrary() {
+  try {
+    library.recoverInterruptedUpdate();
+    await library.absorbShippedLibrary();
+    const result = library.ensureLibrary();
+    if (!result.ok) console.warn("[library]", result.error);
+  } catch (err) {
+    console.error("[library] startup failed:", err.message);
+  }
+}
+
+app.whenReady().then(() => {
+  libraryReady = prepareLibrary();
+  repairTaskbarIdentity();
+
+  try {
+    createWindow();
+  } catch (err) {
+    reportFatal("The main window could not be created", err);
+    return;
+  }
+
+  // Warm the scan and start watching once the library is in place. Apps copied
+  // into the folder from Explorer then show up on their own.
+  libraryReady.then(() => {
+    try {
+      scanCatalog({ force: true });
+      library.watchLibrary(() => sendToWindow("catalog:changed"));
+    } catch (err) {
+      console.error("[library] watch failed:", err.message);
+    }
+  });
+
+  startUpdates();
+
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
@@ -130,17 +454,437 @@ app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
 
-/* ── IPC handlers ─────────────────────────────────────────────────── */
+app.on("before-quit", (event) => {
+  // Quitting to make way for a setup that then could not be started.
+  if (updates.refusesToQuit()) {
+    event.preventDefault();
+    return;
+  }
+  library.stopWatching();
+});
 
-ipcMain.handle("usb:get-status", async () => {
+/* ── Downloads ────────────────────────────────────────────────────── */
+
+const downloads = new Downloads({
+  copy: library.exportApp,
+  folder: () => app.getPath("downloads"),
+  emit: (event) => sendToWindow("downloads:progress", event),
+});
+
+/** Copies a selection into the Downloads folder: [{ appId, appName }, …]. */
+ipcMain.handle("downloads:start", async (_event, apps) => downloads.start(apps));
+
+/** Stops one download, whether it is waiting or already copying. */
+ipcMain.handle("downloads:cancel", async (_event, appId, appName) =>
+  downloads.cancel(appId, appName),
+);
+
+ipcMain.handle("downloads:cancel-all", async () => downloads.cancelAll());
+
+/** Opens the Downloads folder itself. */
+ipcMain.handle("downloads:open-folder", async () => {
+  const error = await shell.openPath(app.getPath("downloads"));
+  return { ok: !error, error };
+});
+
+/**
+ * Opens Explorer with one finished download selected. It only ever selects the
+ * file — what to do with it is the technician's call.
+ */
+ipcMain.handle("downloads:reveal", async (_event, appId) => {
+  const saved = downloads.locate(appId);
+  if (!saved) return { ok: false, missing: true };
+  shell.showItemInFolder(saved);
+  return { ok: true };
+});
+
+/* ── IPC: catalog ─────────────────────────────────────────────────── */
+
+/** Strips absolute paths — the renderer never needs them. */
+const toClientApp = (entry) => ({
+  id: entry.id,
+  name: entry.name,
+  nameAr: entry.nameAr,
+  desc: entry.desc,
+  descAr: entry.descAr,
+  version: entry.version,
+  kind: entry.kind,
+  size: entry.size,
+  categoryId: entry.categoryId,
+  categoryIds: entry.categoryIds,
+  managed: entry.managed,
+  addedAt: entry.addedAt,
+  removable: entry.folderApp === true,
+  offline: true,
+});
+
+const toClientCategory = (category) => ({
+  id: category.id,
+  name: category.name,
+  nameAr: category.nameAr,
+  desc: category.desc,
+  descAr: category.descAr,
+  icon: category.icon,
+  color: category.color,
+  apps: category.apps.map(toClientApp),
+});
+
+/**
+ * The catalog scanned from the software folder.
+ *
+ * `categories` is what the UI lists; `allCategories` keeps the empty shelves as
+ * well, because those are exactly the ones the Add Application form must offer.
+ */
+ipcMain.handle("catalog:get", async (_event, { force = false } = {}) => {
+  await libraryReady;
+  try {
+    const catalog = scanCatalog({ force });
+    return {
+      ok: catalog.ok,
+      root: catalog.root,
+      // A read-only library still lists and installs; only the Add form has to
+      // know, so it can say so instead of failing on the last click.
+      writable: library.isWritable(),
+      error: catalog.error || null,
+      appCount: catalog.appCount,
+      scannedAt: catalog.scannedAt,
+      // Folders that look like an app but hold nothing runnable. Reported so a
+      // technician is never left wondering why a folder they copied in is not
+      // in the list.
+      skipped: (catalog.skipped || []).map((entry) => ({
+        name: entry.name,
+        folder: path.basename(entry.dir),
+        reason: entry.reason,
+      })),
+      categories: catalog.categories.map(toClientCategory),
+      allCategories: catalog.allCategories.map((category) => ({
+        id: category.id,
+        name: category.name,
+        nameAr: category.nameAr,
+        icon: category.icon,
+        color: category.color,
+        count: category.apps.length,
+      })),
+    };
+  } catch (err) {
+    console.error("[catalog:get]", err.message);
+    return { ok: false, writable: false, error: err.message, categories: [], allCategories: [], appCount: 0 };
+  }
+});
+
+/**
+ * Extracts the real program icon for one app (lazy, cached — see fileIcons).
+ *
+ * Only installers are worth asking the Shell about: an .exe or .msi carries the
+ * product's own icon, which is what makes the list read like a software shelf.
+ * Archives and scripts do not — Windows hands back the icon of whatever is
+ * registered for .rar or .cmd, so every archive would look identical. Those
+ * return null and the UI draws a lettered tile from the app's name instead,
+ * which at least tells them apart. An icon the admin chose always wins.
+ */
+ipcMain.handle("catalog:get-icon", async (_event, appId) => {
+  try {
+    const entry = getOfflineApp(appId);
+    if (!entry) return null;
+    if (entry.iconFile) return await getFileIconDataUrl(entry.payload, entry.iconFile);
+    if (entry.kind !== "install") return null;
+    return await getFileIconDataUrl(entry.payload, null);
+  } catch {
+    return null;
+  }
+});
+
+/** Opens the software folder itself, so the technician can add to it. */
+ipcMain.handle("catalog:open-folder", async () => {
+  const root = library.ensureRoot();
+  if (!root) return { ok: false, error: "No software folder found." };
+  await shell.openPath(root);
+  return { ok: true, path: root };
+});
+
+/** Shows one app's folder in Explorer. */
+ipcMain.handle("catalog:reveal-app", async (_event, appId) => {
+  const entry = getOfflineApp(appId);
+  if (!entry) return { ok: false, error: "That app is no longer in the library." };
+  shell.showItemInFolder(entry.payload);
+  return { ok: true };
+});
+
+/* ── IPC: library (writing) ───────────────────────────────────────── */
+
+ipcMain.handle("library:status", async () => {
+  await libraryReady;
+  const root = library.ensureRoot();
+  const catalog = scanCatalog();
   return {
-    connected: true,
-    driveId: "SF-2026-PRO",
-    label: "Service Flash USB 2026",
+    ok: Boolean(root),
+    root,
+    writable: library.isWritable(),
+    appCount: catalog.appCount,
+    categoryCount: catalog.allCategories.length,
   };
 });
 
-/* ── Custom title-bar window controls ─────────────────────────────── */
+ipcMain.handle("library:categories", async () => library.listCategories());
+
+/** Windows' own multi-select file dialog. */
+ipcMain.handle("library:pick-files", async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: "Choose files to add to the library",
+    properties: ["openFile", "multiSelections", "dontAddToRecent"],
+    // Anything at all can live in the library, so "All files" is the default
+    // filter; the installer list is only a convenience for narrowing down.
+    filters: [
+      { name: "All files", extensions: ["*"] },
+      {
+        name: "Installers & archives",
+        extensions: ["exe", "msi", "msix", "msixbundle", "appx", "appxbundle", "zip", "rar", "7z", "iso", "cmd", "bat", "ps1", "reg"],
+      },
+    ],
+  });
+  return result.canceled ? [] : result.filePaths;
+});
+
+/** For apps that are a whole folder (installer + data + docs). */
+ipcMain.handle("library:pick-folder", async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: "Choose an app folder to add",
+    properties: ["openDirectory", "dontAddToRecent"],
+  });
+  return result.canceled ? [] : result.filePaths;
+});
+
+/**
+ * Picks an icon and returns it as a data URL alongside its path.
+ *
+ * The renderer cannot preview a `file://` image — the CSP forbids it, and
+ * rightly so — so the preview is produced here. It is downscaled to tile size
+ * first: a 4 MB photo would otherwise cross the IPC boundary in full.
+ */
+ipcMain.handle("library:pick-icon", async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: "Choose an icon",
+    properties: ["openFile", "dontAddToRecent"],
+    filters: [{ name: "Images", extensions: ["png", "ico", "jpg", "jpeg", "webp", "bmp"] }],
+  });
+  const filePath = result.canceled ? null : result.filePaths[0] || null;
+  if (!filePath) return null;
+
+  let dataUrl = null;
+  try {
+    const image = nativeImage.createFromPath(filePath);
+    if (!image.isEmpty()) {
+      const sized = image.getSize().width > 128
+        ? image.resize({ width: 128, height: 128, quality: "good" })
+        : image;
+      dataUrl = sized.toDataURL();
+    }
+  } catch {
+    /* unreadable image — the path still works, only the preview is missing */
+  }
+  return { path: filePath, dataUrl };
+});
+
+/**
+ * Returns a preview of what the user just dropped or picked, so the form can
+ * pre-fill the name and show the size without the renderer touching the disk.
+ */
+ipcMain.handle("library:inspect", async (_event, paths = []) => {
+  const list = (Array.isArray(paths) ? paths : []).filter((p) => typeof p === "string");
+  const items = [];
+
+  for (const target of list) {
+    try {
+      const stat = fs.statSync(target);
+      const base = path.basename(target);
+      const auto = cleanName(stat.isDirectory() ? base : path.basename(base, path.extname(base)));
+      items.push({
+        path: target,
+        name: base,
+        directory: stat.isDirectory(),
+        size: stat.isFile() ? stat.size : 0,
+        suggestedName: auto.name,
+        suggestedVersion: auto.version,
+        ext: stat.isDirectory() ? "" : path.extname(base).toLowerCase(),
+      });
+    } catch {
+      /* vanished between drop and inspect — skip it */
+    }
+  }
+  return items;
+});
+
+let addToken = null;
+
+/**
+ * Copies an app into the library and writes its `_app.json`.
+ * Progress is pushed on 'library:progress' because a multi-gigabyte folder
+ * takes long enough that a silent await would look like a freeze.
+ */
+ipcMain.handle("library:add", async (_event, payload = {}) => {
+  if (addToken) return { ok: false, error: "Another app is still being added." };
+
+  const token = new CancellationToken();
+  addToken = token;
+
+  try {
+    return await library.withoutWatching(() =>
+      library.addApp(payload, (progress) => sendToWindow("library:progress", progress), token),
+    );
+  } catch (err) {
+    if (err.code === "CANCELLED") {
+      sendToWindow("library:progress", { stage: "cancelled", percent: 0, message: "Cancelled" });
+      return { ok: false, cancelled: true };
+    }
+    console.error("[library:add]", err.message);
+    sendToWindow("library:progress", { stage: "error", percent: 0, message: err.message });
+    return { ok: false, error: err.message };
+  } finally {
+    addToken = null;
+    sendToWindow("catalog:changed");
+  }
+});
+
+/**
+ * Copies SEVERAL apps in, one app per dropped item.
+ *
+ * Same token and same progress channel as `library:add` — to the renderer this
+ * is one long job with a per-item message, which is what the footer bar already
+ * knows how to show.
+ */
+ipcMain.handle("library:add-many", async (_event, payload = {}) => {
+  if (addToken) return { ok: false, error: "Another import is still running." };
+
+  const token = new CancellationToken();
+  addToken = token;
+
+  try {
+    return await library.withoutWatching(() =>
+      library.addApps(payload, (progress) => sendToWindow("library:progress", progress), token),
+    );
+  } catch (err) {
+    if (err.code === "CANCELLED") {
+      sendToWindow("library:progress", { stage: "cancelled", percent: 0, message: "Cancelled" });
+      return { ok: false, cancelled: true, ...(err.partial || {}) };
+    }
+    console.error("[library:add-many]", err.message);
+    sendToWindow("library:progress", { stage: "error", percent: 0, message: err.message });
+    return { ok: false, error: err.message };
+  } finally {
+    addToken = null;
+    sendToWindow("catalog:changed");
+  }
+});
+
+ipcMain.handle("library:cancel-add", async () => {
+  if (!addToken) return { ok: false, error: "Nothing is being added." };
+  addToken.cancel();
+  return { ok: true };
+});
+
+ipcMain.handle("library:create-category", async (_event, meta = {}) => {
+  const result = await library.withoutWatching(() => library.createCategory(meta));
+  if (result.ok) sendToWindow("catalog:changed");
+  return result;
+});
+
+ipcMain.handle("library:remove-app", async (_event, appId) => {
+  const result = await library.withoutWatching(() => library.removeApp(appId));
+  if (result.ok) sendToWindow("catalog:changed");
+  return result;
+});
+
+/* ── Updates of the app itself ────────────────────────────────────── */
+
+const updateFeed = app.isPackaged ? readFeed(process.resourcesPath) : null;
+
+const updates = new Updates({
+  version: app.getVersion(),
+  config: updateConfig,
+  load: () => require("electron-updater"),
+  emit: (state) => sendToWindow("updates:state", state),
+  log: createUpdateLog(path.join(app.getPath("userData"), "logs")),
+  file: path.join(app.getPath("userData"), "updates.json"),
+  busy: () => (downloads.active > 0 ? "downloads" : addToken ? "library" : null),
+  isOnline: () => net.isOnline(),
+  beforeInstall: prepareToUpdate,
+  cacheDir: updateFeed?.updaterCacheDirName && process.env.LOCALAPPDATA
+    ? path.join(process.env.LOCALAPPDATA, updateFeed.updaterCacheDirName)
+    : null,
+});
+
+/** Where updates do not apply, says why; everywhere else, starts looking. */
+async function startUpdates() {
+  let off = null;
+  if (!app.isPackaged) off = "dev";
+  else if (!updateFeed) off = "unconfigured";
+  else if (!(await isInstalledCopy({ exePath: process.execPath, guid: INSTALL_GUID }))) off = "portable";
+  updates.start({ off });
+}
+
+/** Saves what is only in memory, and says that the app will come back. */
+async function prepareToUpdate({ version }) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  rememberWindowState(mainWindow);
+  mainWindow.webContents.session.flushStorageData();
+
+  if (!Notification.isSupported()) return;
+  const ar = (await interfaceLanguage(mainWindow)) === "ar";
+  new Notification({
+    title: ar ? `جارٍ تثبيت الإصدار ${version}` : `Installing version ${version}`,
+    body: ar ? "سيُفتح البرنامج من جديد وحده بعد لحظات." : "The app opens again by itself in a moment.",
+    silent: true,
+    ...(APP_ICON_PATH ? { icon: APP_ICON_PATH } : {}),
+  }).show();
+}
+
+/**
+ * These can close the app and start a setup, so only our own page may ask — not
+ * a frame that found its way into it, nor a page the window was sent to. None
+ * of them takes anything from the caller: what is downloaded and what is run is
+ * never up to the page.
+ */
+function isOurPage(url) {
+  if (isDev) return url.startsWith(DEV_URL);
+  try {
+    // As paths, not as text: the same file can be spelled differently in a URL.
+    return path.normalize(fileURLToPath(url)).toLowerCase() === path.normalize(INDEX_FILE).toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+function handleFromPage(channel, run) {
+  ipcMain.handle(channel, async (event) => {
+    const frame = event.senderFrame;
+    const isMain = Boolean(frame) && frame === mainWindow?.webContents.mainFrame;
+    if (!isMain || !isOurPage(frame.url)) {
+      console.warn(`[${channel}] refused: not from our page`);
+      return null;
+    }
+    return run();
+  });
+}
+
+handleFromPage("updates:get", () => updates.state);
+handleFromPage("updates:check", () => updates.check());
+handleFromPage("updates:download", () => updates.download());
+handleFromPage("updates:cancel", () => updates.cancel());
+handleFromPage("updates:install", () => updates.install());
+handleFromPage("updates:later", () => updates.later());
+
+/* ── IPC: window & system ─────────────────────────────────────────── */
+
+ipcMain.handle("usb:get-status", async () => {
+  const catalog = scanCatalog();
+  return {
+    connected: catalog.ok,
+    driveId: "SF-2026-PRO",
+    label: `${PRODUCT_NAME} USB`,
+    root: catalog.root,
+    appCount: catalog.appCount,
+  };
+});
 
 ipcMain.handle("window:minimize", () => {
   mainWindow?.minimize();
@@ -162,215 +906,23 @@ ipcMain.handle("window:close", () => {
 
 ipcMain.handle("window:is-maximized", () => Boolean(mainWindow?.isMaximized()));
 
-/** Shows a native OS notification (used for download/install status). */
+/** Shows a native OS notification (used when downloads finish). */
 ipcMain.handle("app:notify", async (_event, { title, body } = {}) => {
   if (!Notification.isSupported())
     return { ok: false, error: "Notifications not supported" };
-  new Notification({
-    title: title || "Service Flash",
+  const notification = new Notification({
+    title: title || PRODUCT_NAME,
     body: body || "",
-  }).show();
-  return { ok: true };
-});
-
-/**
- * Applies (or reverts) a safe, fully-reversible SSD/NVMe latency tweak:
- * sets "AHCI Link Power Management — HIPM/DIPM" on the active power scheme
- * to Active (0) for maximum performance, or back to its low-power default (1).
- * Edits only the current user's active scheme — no driver changes, no reboot.
- */
-const PWR_SUB_DISK = "0012ee47-9041-4b5d-9b77-535fba8b1442";
-const PWR_AHCI_LPM = "dab60367-53fe-4fbc-825e-521d069d2456";
-
-function runPowercfg(args) {
-  return new Promise((resolve, reject) => {
-    execFile(
-      "powercfg",
-      args,
-      { windowsHide: true },
-      (err, _stdout, stderr) => {
-        if (err) return reject(new Error((stderr || err.message).trim()));
-        resolve();
-      },
-    );
+    ...(APP_ICON_PATH ? { icon: APP_ICON_PATH } : {}),
   });
-}
-
-ipcMain.handle("system:set-nvme-opt", async (_event, enabled) => {
-  if (process.platform !== "win32") {
-    return { ok: false, error: "Only available on Windows" };
-  }
-  const value = enabled ? "0" : "1"; // 0 = Active (performance), 1 = Low power
-  try {
-    await runPowercfg([
-      "/setacvalueindex",
-      "SCHEME_CURRENT",
-      PWR_SUB_DISK,
-      PWR_AHCI_LPM,
-      value,
-    ]);
-    await runPowercfg([
-      "/setdcvalueindex",
-      "SCHEME_CURRENT",
-      PWR_SUB_DISK,
-      PWR_AHCI_LPM,
-      value,
-    ]);
-    await runPowercfg(["/setactive", "SCHEME_CURRENT"]);
-    return { ok: true, applied: enabled };
-  } catch (err) {
-    console.error("[nvme-opt]", err.message);
-    return { ok: false, error: err.message };
-  }
-});
-
-/**
- * Downloads every app in-app via its Scoop/local manifest:
- *   • installers (.exe/.msi) → download → verify → silent install
- *   • archives/scripts        → download → reveal in the Downloads folder
- * Nothing ever opens a browser tab and nothing depends on a USB drive.
- * Progress events are pushed to the requesting window via 'install:progress'.
- * A CancellationToken is stored so app:cancel-install can abort mid-flight.
- */
-ipcMain.handle("app:download-install", async (event, appId, appName) => {
-  const sender = event.sender;
-
-  // Prevent duplicate simultaneous installs of the same app
-  if (activeTokens.has(appId)) {
-    return {
-      ok: false,
-      error: `${appName || appId} is already being installed.`,
-    };
-  }
-
-  const emit = (data) => {
-    if (!sender.isDestroyed()) sender.send("install:progress", data);
-  };
-
-  // ── Bundled archives (ship in the USB software/ folder) ─────────────
-  // Activation kits + large offline installers (Office, Driver Booster).
-  // Reveal the .rar in Explorer so the user can extract & run it — no copy
-  // of multi-GB files, no internet, no Defender deleting raw scripts.
-  if (hasBundledFile(appId)) {
-    emit({ appId, appName, stage: "fetching_manifest", percent: 30, message: "Locating file…" });
-    const filePath = resolveBundledPath(appId);
-    if (!filePath) {
-      emit({
-        appId, appName, stage: "error", percent: 0,
-        message: "File not found in the software folder on this drive.",
-      });
-      return { ok: false, source: "bundled", error: "missing" };
-    }
-    shell.showItemInFolder(filePath);
-    emit({ appId, appName, stage: "done", percent: 100, message: "Opened — extract the archive to run" });
-    return { ok: true, source: "bundled", downloaded: true, filePath };
-  }
-
-  // Download-only scripts/archives (debloater, NirSoft zip) must NOT go
-  // through winget — they are handed to the user.
-  const localManifest = getLocalManifest(appId);
-  const isDownloadOnly = localManifest?.download === true;
-  const canWinget = wingetReady && hasWingetId(appId) && !isDownloadOnly;
-  const canDirect = hasLocalManifest(appId) || hasScoopManifest(appId);
-
-  if (!canWinget && !canDirect) {
-    emit({
-      appId,
-      appName,
-      stage: "error",
-      percent: 0,
-      message: `No download source configured for "${appName || appId}".`,
-    });
-    return { ok: false, source: "none" };
-  }
-
-  const token = new CancellationToken();
-  activeTokens.set(appId, token);
-
-  try {
-    // Primary engine: winget (resolves URL, verifies hash, silent + elevated).
-    if (canWinget) {
-      try {
-        const result = await installViaWinget(
-          getWingetId(appId),
-          appId,
-          appName,
-          emit,
-          token,
-        );
-        return { ok: true, source: "winget", ...result };
-      } catch (err) {
-        if (err.code === "CANCELLED") throw err;
-        if (!canDirect) throw err;
-        // winget hiccup → fall back to the direct/Scoop pipeline below.
-        console.warn(
-          `[winget] "${appId}" failed, falling back to direct: ${err.message}`,
-        );
-        emit({
-          appId,
-          appName,
-          stage: "fetching_manifest",
-          percent: 5,
-          message: "Trying direct source…",
-        });
-      }
-    }
-
-    const pause = new PauseController();
-    activePauses.set(appId, pause);
-    const result = await installApp(appId, appName, emit, token, {
-      downloadsDir: app.getPath("downloads"),
-      pauseController: pause,
-    });
-    // Archives/scripts are downloaded, not installed — reveal them for the user
-    if (result.downloaded && result.filePath)
-      shell.showItemInFolder(result.filePath);
-    return {
-      ok: true,
-      source: hasScoopManifest(appId) ? "scoop" : "local",
-      ...result,
-    };
-  } catch (err) {
-    if (err.code === "CANCELLED") {
-      emit({
-        appId,
-        appName,
-        stage: "cancelled",
-        percent: 0,
-        message: "Cancelled",
-      });
-      return { ok: false, cancelled: true };
-    }
-    console.error(`[download-install] "${appId}":`, err.message);
-    emit({ appId, appName, stage: "error", percent: 0, message: err.message });
-    return { ok: false, error: err.message };
-  } finally {
-    activeTokens.delete(appId);
-    activePauses.delete(appId);
-  }
-});
-
-/** Cancels an in-progress install. */
-ipcMain.handle("app:cancel-install", async (_event, appId) => {
-  const token = activeTokens.get(appId);
-  if (!token) return { ok: false, error: "No active install to cancel." };
-  token.cancel();
-  return { ok: true };
-});
-
-/** Pauses an in-progress direct download (winget installs aren't pausable). */
-ipcMain.handle("app:pause-install", async (_event, appId) => {
-  const pause = activePauses.get(appId);
-  if (!pause) return { ok: false, error: "This install cannot be paused." };
-  pause.pause();
-  return { ok: true };
-});
-
-/** Resumes a paused direct download. */
-ipcMain.handle("app:resume-install", async (_event, appId) => {
-  const pause = activePauses.get(appId);
-  if (!pause) return { ok: false, error: "No paused install to resume." };
-  pause.resume();
+  // Clicking it comes back to the finished list.
+  notification.on("click", () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  });
+  notification.show();
   return { ok: true };
 });
 
@@ -384,9 +936,21 @@ ipcMain.handle("system:get-info", async () => {
   }
 });
 
-// Opens a contact/reference link (website, map, email) in the OS default app.
-// Used only by the About page — never for software downloads.
-ipcMain.handle("shell:open-external", async (event, url) => {
-  await shell.openExternal(url);
-  return { ok: true };
+// Opens a contact/reference link (website, map, email, phone) in the OS default
+// app. Used only by the About page — never for software downloads.
+//
+// `tel:` is on the list because the support card is the point of that page: on
+// a Windows tablet or a machine with Phone Link or Skype installed the number
+// dials, and everywhere else the OS simply declines. Blocking the scheme, as
+// this used to, made the phone rows look clickable and do nothing at all.
+ipcMain.handle("shell:open-external", async (_event, url) => {
+  const target = String(url);
+  if (!/^(https?|mailto|tel):/i.test(target)) return { ok: false, error: "Blocked" };
+  try {
+    await shell.openExternal(target);
+    return { ok: true };
+  } catch (err) {
+    // No handler registered for tel:/mailto: — not an error worth a dialog.
+    return { ok: false, error: err.message };
+  }
 });

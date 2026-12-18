@@ -27,7 +27,9 @@ async function getSystemInfo() {
     execFile(
       'powershell.exe',
       ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', PS_SCRIPT],
-      { timeout: 18000, maxBuffer: 1024 * 512 },
+      // windowsHide: the installed app has no console of its own, so without it
+      // Windows opens a black PowerShell window every time this page is shown.
+      { timeout: 18000, maxBuffer: 1024 * 512, windowsHide: true },
       (err, stdout) => {
         if (err || !stdout?.trim()) {
           console.warn('[systemInfo] PowerShell query failed, using os fallback:', err?.message);

@@ -1,0 +1,1048 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   Programs — five shapes, three sizes
+   ───────────────────────────────────────────────────────────────────────────
+   Every program is the same markup (components/AppItem.jsx). The shelf around
+   it says how it is drawn:
+
+     data-shape   icons · circles · honeycomb · cards · list
+     data-size    small · medium · large
+
+   Sizes come from one scale, so nothing is sized by eye: a step up is about
+   ×1.57, and a plate is its icon times the golden ratio. A shape only decides
+   the arrangement; how big things are is always read from the variables below.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+@property --p {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+.stream {
+  /* A pointy-top hexagon with softened corners, its hairline and its ring.
+     Percentages, so one outline serves every size — and because the cell
+     itself is cut to it, the pointer only reacts inside the hexagon. */
+  --hex: polygon(41.5% 4.3%, 44.9% 2.9%, 48.3% 2.2%, 51.7% 2.2%, 55.1% 2.9%, 58.5% 4.3%, 91.5% 20.8%, 94.6% 22.6%, 96.9% 24.8%, 98.6% 27.4%, 99.7% 30.3%, 100% 33.5%, 100% 66.5%, 99.7% 69.7%, 98.6% 72.6%, 96.9% 75.2%, 94.6% 77.4%, 91.5% 79.3%, 58.5% 95.8%, 55.1% 97.1%, 51.7% 97.8%, 48.3% 97.8%, 44.9% 97.1%, 41.5% 95.8%, 8.5% 79.3%, 5.4% 77.4%, 3.1% 75.2%, 1.4% 72.6%, 0.3% 69.7%, 0% 66.5%, 0% 33.5%, 0.3% 30.3%, 1.4% 27.4%, 3.1% 24.8%, 5.4% 22.6%, 8.5% 20.8%);
+  --hex-line: polygon(evenodd, 41.5% 4.3%, 44.9% 2.9%, 48.3% 2.2%, 51.7% 2.2%, 55.1% 2.9%, 58.5% 4.3%, 91.5% 20.8%, 94.6% 22.6%, 96.9% 24.8%, 98.6% 27.4%, 99.7% 30.3%, 100% 33.5%, 100% 66.5%, 99.7% 69.7%, 98.6% 72.6%, 96.9% 75.2%, 94.6% 77.4%, 91.5% 79.3%, 58.5% 95.8%, 55.1% 97.1%, 51.7% 97.8%, 48.3% 97.8%, 44.9% 97.1%, 41.5% 95.8%, 8.5% 79.3%, 5.4% 77.4%, 3.1% 75.2%, 1.4% 72.6%, 0.3% 69.7%, 0% 66.5%, 0% 33.5%, 0.3% 30.3%, 1.4% 27.4%, 3.1% 24.8%, 5.4% 22.6%, 8.5% 20.8%, 41.5% 4.3%, 41.6% 5%, 9.2% 21.2%, 6.2% 23.1%, 3.8% 25.2%, 2.1% 27.7%, 1.1% 30.6%, 0.8% 33.8%, 0.8% 66.2%, 1.1% 69.4%, 2.1% 72.3%, 3.8% 74.8%, 6.2% 76.9%, 9.2% 78.8%, 41.6% 95%, 45% 96.4%, 48.3% 97%, 51.7% 97%, 55% 96.4%, 58.4% 95%, 90.8% 78.8%, 93.8% 76.9%, 96.2% 74.8%, 97.9% 72.3%, 98.9% 69.4%, 99.2% 66.2%, 99.2% 33.8%, 98.9% 30.6%, 97.9% 27.7%, 96.2% 25.2%, 93.8% 23.1%, 90.8% 21.2%, 58.4% 5%, 55% 3.6%, 51.7% 3%, 48.3% 3%, 45% 3.6%, 41.6% 5%);
+  --hex-ring: polygon(evenodd, 41.5% 4.3%, 44.9% 2.9%, 48.3% 2.2%, 51.7% 2.2%, 55.1% 2.9%, 58.5% 4.3%, 91.5% 20.8%, 94.6% 22.6%, 96.9% 24.8%, 98.6% 27.4%, 99.7% 30.3%, 100% 33.5%, 100% 66.5%, 99.7% 69.7%, 98.6% 72.6%, 96.9% 75.2%, 94.6% 77.4%, 91.5% 79.3%, 58.5% 95.8%, 55.1% 97.1%, 51.7% 97.8%, 48.3% 97.8%, 44.9% 97.1%, 41.5% 95.8%, 8.5% 79.3%, 5.4% 77.4%, 3.1% 75.2%, 1.4% 72.6%, 0.3% 69.7%, 0% 66.5%, 0% 33.5%, 0.3% 30.3%, 1.4% 27.4%, 3.1% 24.8%, 5.4% 22.6%, 8.5% 20.8%, 41.5% 4.3%, 41.9% 6.3%, 10.4% 22.1%, 7.4% 23.9%, 5.2% 26%, 3.5% 28.4%, 2.6% 31.2%, 2.3% 34.2%, 2.3% 65.8%, 2.6% 68.8%, 3.5% 71.6%, 5.2% 74%, 7.4% 76.1%, 10.4% 77.9%, 41.9% 93.7%, 45.1% 95%, 48.4% 95.6%, 51.6% 95.6%, 54.9% 95%, 58.1% 93.7%, 89.6% 77.9%, 92.6% 76.1%, 94.8% 74%, 96.5% 71.6%, 97.4% 68.8%, 97.8% 65.8%, 97.8% 34.2%, 97.4% 31.2%, 96.5% 28.4%, 94.8% 26%, 92.6% 23.9%, 89.6% 22.1%, 58.1% 6.3%, 54.9% 5%, 51.6% 4.4%, 48.4% 4.4%, 45.1% 5%, 41.9% 6.3%);
+}
+
+.stream[data-size='small'] {
+  --icon: 36px;
+  --plate: 58px;
+  --cell: 112px;
+  --hex-min: 116px;
+  --card: 236px;
+  --row: 42px;
+  --name: 12px;
+  --meta: 11px;
+  --btn: 24px;
+}
+
+.stream[data-size='medium'] {
+  --icon: 56px;
+  --plate: 90px;
+  --cell: 144px;
+  --hex-min: 156px;
+  --card: 300px;
+  --row: 54px;
+  --name: 13px;
+  --meta: 11.5px;
+  --btn: 28px;
+}
+
+.stream[data-size='large'] {
+  --icon: 88px;
+  --plate: 142px;
+  --cell: 196px;
+  --hex-min: 212px;
+  --card: 400px;
+  --row: 74px;
+  --name: 14.5px;
+  --meta: 12.5px;
+  --btn: 32px;
+}
+
+/* ── Shelves ───────────────────────────────────────────────────────────
+   One shelf per category. The page is divided into as many equal cells as fit,
+   and a shelf takes as many of them as it has programs — so small categories
+   share a row instead of each leaving most of it empty, and programs still line
+   up from one category to the next. Nothing is measured by a script. */
+
+.stream {
+  container-type: inline-size;
+}
+
+.stream__body {
+  --gap: 6px;
+  --n: max(1, round(down, (100cqi + var(--gap)) / (var(--cell) + var(--gap)), 1));
+  --w: calc((100cqi + var(--gap)) / var(--n) - var(--gap));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 14px var(--gap);
+}
+
+.shelf {
+  --least: 1;
+  /* The sliver taken off keeps rounding from pushing the last shelf down. */
+  width: calc(
+    min(var(--n), max(var(--least), var(--count))) * (var(--w) + var(--gap)) - var(--gap) - 0.1px
+  );
+}
+
+.shelf__items {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(calc(var(--w) - 1px), 1fr));
+  gap: var(--gap);
+}
+
+/* ── The program: what every shape shares ──────────────────────────── */
+
+.app-item {
+  position: relative;
+  min-width: 0;
+  color: var(--text);
+  transition: background var(--fast), box-shadow var(--fast);
+}
+
+.app-item__plate {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+}
+
+.app-item__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.app-item__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.app-item__name {
+  min-width: 0;
+  font-size: var(--name);
+  font-weight: 600;
+  line-height: 1.35;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.app-item__meta {
+  font-size: var(--meta);
+  line-height: 1.4;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.app-item[data-state='busy'] .app-item__meta {
+  color: var(--accent-text);
+}
+
+.app-item[data-state='done'] .app-item__meta {
+  color: var(--ok-text);
+}
+
+.app-item[data-state='error'] .app-item__meta {
+  color: var(--danger-text);
+}
+
+/* "Filed under N categories" — quiet, and only there when it is true. */
+.app-item__tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+  height: 17px;
+  padding: 0 6px;
+  border-radius: 99px;
+  background: var(--glass-strong);
+  color: var(--text-2);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.app-item__check {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  border: 1.5px solid var(--line-accent);
+  border-radius: 5px;
+  background: var(--glass-strong);
+  color: transparent;
+  font-size: 11px;
+  transition: background var(--fast), border-color var(--fast), color var(--fast), opacity var(--fast);
+}
+
+.app-item.is-selected .app-item__check {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.app-item__actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  transition: opacity var(--fast);
+}
+
+.app-item__btn {
+  display: grid;
+  place-items: center;
+  width: var(--btn);
+  height: var(--btn);
+  border-radius: 50%;
+  background: var(--glass-strong);
+  color: var(--text-2);
+  font-size: calc(var(--btn) * 0.54);
+  transition: background var(--fast), color var(--fast), opacity var(--fast), filter var(--fast);
+}
+
+.app-item__btn:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.app-item__btn--main:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.app-item__btnlabel {
+  display: none;
+}
+
+.app-item[data-state='busy'] .app-item__btn--main:hover {
+  background: var(--danger);
+  color: #fff;
+}
+
+.app-item[data-state='done'] .app-item__btn--main {
+  color: var(--ok);
+}
+
+.app-item[data-state='done'] .app-item__btn--main:hover {
+  background: var(--ok);
+  color: var(--surface);
+}
+
+.app-item[data-state='error'] .app-item__btn--main {
+  color: var(--danger);
+}
+
+/* The progress of a download follows the outline of the plate, whatever its
+   shape: `--p` is registered above, so the sweep is smooth between updates. */
+.app-item__progress {
+  position: absolute;
+  transition: --p 240ms linear;
+  pointer-events: none;
+}
+
+/* ── Icons and circles ─────────────────────────────────────────────────
+   The check mark and the two buttons live in the gutters beside the plate, so
+   they never cover the icon — at any size, since both come from the scale. */
+
+/* A category's name needs two cells, even when it holds a single program. */
+.stream:is([data-shape='icons'], [data-shape='circles']):not([data-size='large']) .shelf {
+  --least: 2;
+}
+
+.stream:is([data-shape='icons'], [data-shape='circles']) .app-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  padding: 12px 6px 11px;
+  border-radius: 18px;
+  text-align: center;
+}
+
+.stream:is([data-shape='icons'], [data-shape='circles']) .app-item:hover {
+  background: var(--glass);
+}
+
+.stream:is([data-shape='icons'], [data-shape='circles']) .app-item.is-selected {
+  background: var(--glass-gold);
+  box-shadow: inset 0 0 0 1.5px var(--accent-line);
+}
+
+.stream:is([data-shape='icons'], [data-shape='circles']) .app-item__plate {
+  position: relative;
+  width: var(--plate);
+  height: var(--plate);
+  border-radius: 31%;
+  corner-shape: squircle;
+  background: var(--glass-plate);
+  box-shadow: inset 0 0 0 1px var(--glass-line), var(--shadow-plate);
+  transition: transform var(--medium), box-shadow var(--medium), background var(--fast);
+}
+
+.stream:is([data-shape='icons'], [data-shape='circles']) .app-item:hover .app-item__plate {
+  transform: translateY(-2px);
+  box-shadow: inset 0 0 0 1px var(--glass-line), var(--shadow-plate-up);
+}
+
+.stream:is([data-shape='icons'], [data-shape='circles'], [data-shape='honeycomb']) .app-item__text {
+  align-items: center;
+  max-width: 100%;
+}
+
+.stream:is([data-shape='icons'], [data-shape='circles'], [data-shape='honeycomb']) .app-item__title {
+  justify-content: center;
+  max-width: 100%;
+}
+
+.stream:is([data-shape='icons'], [data-shape='circles'], [data-shape='honeycomb']) .app-item__name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  text-wrap: balance;
+}
+
+.stream:is([data-shape='icons'], [data-shape='circles'], [data-shape='honeycomb']) .app-item__meta {
+  max-width: 100%;
+}
+
+.stream:is([data-shape='icons'], [data-shape='circles']) .app-item__check {
+  position: absolute;
+  top: 10px;
+  inset-inline-start: 10px;
+  opacity: 0;
+}
+
+.stream:is([data-shape='icons'], [data-shape='circles']) .app-item__actions {
+  position: absolute;
+  top: 8px;
+  inset-inline-end: 8px;
+  flex-direction: column;
+}
+
+.stream:is([data-shape='icons'], [data-shape='circles'], [data-shape='honeycomb']) .app-item__btn {
+  opacity: 0;
+}
+
+.stream .app-item:is(:hover, :focus-visible, :focus-within) :is(.app-item__btn, .app-item__check),
+.stream .app-item.is-selected .app-item__check,
+.stream .app-item:is([data-state='done'], [data-state='error'], [data-state='busy']) .app-item__btn--main {
+  opacity: 1;
+}
+
+/* Small icons carry the name alone — the tooltip has the rest — but a status
+   is always worth a line. */
+.stream[data-size='small']:is([data-shape='icons'], [data-shape='circles'], [data-shape='honeycomb'])
+  .app-item[data-state='idle'] .app-item__meta {
+  display: none;
+}
+
+.stream[data-size='small']:is([data-shape='icons'], [data-shape='circles']) .app-item {
+  gap: 7px;
+  padding-block: 10px 9px;
+}
+
+.stream[data-size='large']:is([data-shape='icons'], [data-shape='circles']) .app-item {
+  gap: 13px;
+  padding-block: 16px 15px;
+}
+
+.stream:is([data-shape='icons'], [data-shape='circles']) .app-item__progress {
+  inset: -4px;
+  padding: 3px;
+  border-radius: 33%;
+  corner-shape: squircle;
+  background: conic-gradient(var(--accent) calc(var(--p) * 1%), var(--line-strong) 0);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+
+/* Circles are the brand's own shape: the portrait in its gold ring. The ring
+   is always there, and fills with gold while the program downloads. */
+.stream[data-shape='circles'] .app-item__plate,
+.stream[data-shape='circles'] .app-item__progress {
+  border-radius: 50%;
+  corner-shape: round;
+}
+
+.stream[data-shape='circles'] .app-item__plate::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  padding: 2px;
+  border-radius: 50%;
+  background: var(--ring);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+
+.stream[data-shape='circles'] .app-item[data-state='busy'] .app-item__plate::before {
+  opacity: 0;
+}
+
+.stream[data-shape='circles'] {
+  --icon-radius: 50%;
+}
+
+.stream[data-shape='circles'][data-size='small'] {
+  --icon: 32px;
+}
+
+.stream[data-shape='circles'][data-size='medium'] {
+  --icon: 50px;
+}
+
+.stream[data-shape='circles'][data-size='large'] {
+  --icon: 80px;
+}
+
+/* ── Honeycomb ─────────────────────────────────────────────────────────
+   One comb for the whole page. Rows of n and n − 1 cells alternate, each nested
+   into the one above; as many fit as the chosen size allows, and then all of
+   them grow together until the comb reaches both edges.
+
+   Categories run on without a break: each one opens with its own cell, filled
+   with honey, that carries its name and selects all of it. --start (from
+   AppStream) says where a category begins; the rest the browser works out from
+   each cell's own position. */
+
+.stream[data-shape='honeycomb'] .stream__body {
+  --gap: 8px;
+  --n: max(2, round(down, (100cqi + var(--gap)) / (var(--hex-min) + var(--gap)), 1));
+  --h: calc(var(--w) * 1.1547);
+  --dx: calc(var(--w) + var(--gap));
+  --dy: calc(var(--h) * 0.75 + var(--gap) * 0.866);
+  --last: calc(var(--cells) - 1);
+  --last-k: mod(var(--last), 2 * var(--n) - 1);
+  --last-row: calc(
+    round(down, var(--last) / (2 * var(--n) - 1), 1) * 2 + round(down, var(--last-k) / var(--n), 1)
+  );
+  display: block;
+  position: relative;
+  height: calc(var(--last-row) * var(--dy) + var(--h));
+  margin-top: 14px;
+}
+
+.stream[data-shape='honeycomb'] .shelf,
+.stream[data-shape='honeycomb'] .shelf__items {
+  display: block;
+  width: auto;
+}
+
+.stream[data-shape='honeycomb'] :is(.app-item, .cat-head) {
+  --k: mod(var(--i), 2 * var(--n) - 1);
+  --odd: round(down, var(--k) / var(--n), 1);
+  position: absolute;
+  top: calc((round(down, var(--i) / (2 * var(--n) - 1), 1) * 2 + var(--odd)) * var(--dy));
+  inset-inline-start: calc((var(--k) - var(--odd) * var(--n) + var(--odd) * 0.5) * var(--dx));
+  width: var(--w);
+  height: var(--h);
+}
+
+/* The cell that names a category */
+.stream[data-shape='honeycomb'] .cat-head {
+  --i: var(--start);
+  display: block;
+  margin: 0;
+  container-type: normal;
+  clip-path: var(--hex);
+  background: var(--honey);
+  color: var(--honey-ink);
+  pointer-events: auto;
+  transition: filter var(--fast);
+}
+
+.stream[data-shape='honeycomb'] .cat-head:hover {
+  filter: brightness(1.06) saturate(1.06);
+}
+
+.stream[data-shape='honeycomb'] .cat-head::after {
+  display: none;
+}
+
+.stream[data-shape='honeycomb'] .cat-head__pill {
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  height: 100%;
+  padding: 0 calc(var(--w) * 0.1);
+  border: 0;
+  text-align: center;
+}
+
+.stream[data-shape='honeycomb'] .cat-head__icon {
+  display: block;
+  margin-bottom: 4px;
+  font-size: calc(var(--icon) * 0.62);
+  line-height: 1;
+}
+
+.stream[data-shape='honeycomb'] .cat-head__title {
+  display: -webkit-box;
+  max-width: 100%;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: calc(var(--name) + 1.5px);
+  line-height: 1.3;
+  color: inherit;
+  white-space: normal;
+  text-wrap: balance;
+}
+
+.stream[data-shape='honeycomb'] :is(.cat-head__count, .cat-head__selected) {
+  padding: 0;
+  border: 0;
+  font-size: var(--meta);
+  color: inherit;
+}
+
+.stream[data-shape='honeycomb'] .cat-head__count:has(+ .cat-head__selected) {
+  display: none;
+}
+
+/* The whole cell is the control, not only the small box in it. */
+.stream[data-shape='honeycomb'] .cat-head__check {
+  position: absolute;
+  top: 8%;
+  inset-inline-start: calc(50% - 9px);
+  border-color: color-mix(in srgb, var(--honey-ink) 55%, transparent);
+  background: rgba(255, 250, 238, 0.34);
+}
+
+.stream[data-shape='honeycomb'] .cat-head__check::before {
+  content: '';
+  position: absolute;
+  inset: calc(var(--h) * -1);
+}
+
+.stream[data-shape='honeycomb'] .cat-head__check:is(.is-all, .is-some) {
+  border-color: var(--honey-ink);
+  background: var(--honey-ink);
+  color: #f6dfa0;
+}
+
+.stream[data-shape='honeycomb'] .app-item {
+  --i: calc(var(--start) + sibling-index());
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  /* Not a percentage: that would be measured from the whole shelf. */
+  padding: 0 calc(var(--w) * 0.09);
+  text-align: center;
+  background: var(--glass-cell);
+  clip-path: var(--hex);
+}
+
+.stream[data-shape='honeycomb'] .app-item::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  clip-path: var(--hex-line);
+  background: var(--glass-edge);
+  pointer-events: none;
+  transition: background var(--fast);
+}
+
+.stream[data-shape='honeycomb'] .app-item:hover {
+  background: var(--glass-strong);
+}
+
+.stream[data-shape='honeycomb'] .app-item:hover::after {
+  background: var(--accent);
+}
+
+.stream[data-shape='honeycomb'] .app-item.is-selected {
+  background: var(--glass-gold);
+}
+
+.stream[data-shape='honeycomb'] .app-item:is(.is-selected, :focus-visible)::after {
+  clip-path: var(--hex-ring);
+  background: var(--ring);
+}
+
+.stream[data-shape='honeycomb'] .app-item:focus-visible {
+  outline: none;
+}
+
+.stream[data-shape='honeycomb'] .app-item__check {
+  position: absolute;
+  top: 8%;
+  opacity: 0;
+}
+
+/* On hover the buttons take the place of the small line. */
+.stream[data-shape='honeycomb'] .app-item__actions {
+  position: absolute;
+  bottom: 9.5%;
+}
+
+.stream[data-shape='honeycomb'] .app-item__btn {
+  background: var(--surface-3);
+}
+
+.stream[data-shape='honeycomb'] .app-item__btn--main:hover {
+  background: var(--accent);
+}
+
+.stream[data-shape='honeycomb'] .app-item:not([data-state='idle']) .app-item__actions {
+  opacity: 0;
+}
+
+.stream[data-shape='honeycomb'] .app-item:is(:hover, :focus-within) .app-item__actions {
+  opacity: 1;
+}
+
+.stream[data-shape='honeycomb'] .app-item:is(:hover, :focus-within) .app-item__meta {
+  visibility: hidden;
+}
+
+.stream[data-shape='honeycomb'] .app-item__progress {
+  inset: 0;
+  z-index: 1;
+  clip-path: var(--hex-ring);
+  background: conic-gradient(var(--accent) calc(var(--p) * 1%), var(--line-strong) 0);
+}
+
+.stream[data-shape='honeycomb'][data-size='small'] {
+  --icon: 34px;
+  --name: 11.5px;
+}
+
+.stream[data-shape='honeycomb'][data-size='medium'] {
+  --icon: 50px;
+  --name: 12.5px;
+}
+
+.stream[data-shape='honeycomb'][data-size='large'] {
+  --icon: 74px;
+}
+
+.stream[data-shape='honeycomb'] {
+  --honey: linear-gradient(160deg, #f3d795 0%, #dcb05a 58%, #cc9a40 100%);
+  --honey-ink: #2b1d05;
+}
+
+/* ── Cards ─────────────────────────────────────────────────────────────
+   A shop window: everything is said on the card, and the button says what it
+   does instead of waiting to be hovered. */
+
+.stream[data-shape='cards'] .stream__body {
+  --cell: var(--card);
+  --gap: 12px;
+}
+
+.stream[data-shape='cards'] .app-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+  column-gap: 14px;
+  row-gap: 10px;
+  padding: 14px;
+  border-radius: 20px;
+  corner-shape: squircle;
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--glass-line), var(--shadow-plate);
+  overflow: hidden;
+}
+
+.stream[data-shape='cards'] .app-item:hover {
+  background: var(--glass-strong);
+}
+
+.stream[data-shape='cards'] .app-item.is-selected {
+  background: var(--glass-gold);
+  box-shadow: inset 0 0 0 1.5px var(--accent), var(--shadow-plate);
+}
+
+.stream[data-shape='cards'] .app-item__plate {
+  grid-row: 1 / -1;
+  align-self: start;
+  width: var(--plate);
+  height: var(--plate);
+  border-radius: 28%;
+  corner-shape: squircle;
+  background: var(--glass-plate);
+  box-shadow: inset 0 0 0 1px var(--glass-line);
+}
+
+.stream[data-shape='cards'] .app-item__text {
+  grid-column: 2;
+  padding-inline-end: 26px; /* room for the check mark */
+}
+
+.stream[data-shape='cards'] .app-item__name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: calc(var(--name) + 1px);
+}
+
+.stream[data-shape='cards'] .app-item__check {
+  position: absolute;
+  top: 14px;
+  inset-inline-end: 14px;
+}
+
+.stream[data-shape='cards'] .app-item__actions {
+  grid-column: 2;
+  align-items: center;
+}
+
+.stream[data-shape='cards'] .app-item__btn--main {
+  order: -1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: auto;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.stream[data-shape='cards'] .app-item__btn--main i {
+  font-size: 15px;
+}
+
+.stream[data-shape='cards'] .app-item__btn--main:hover {
+  background: var(--accent-grad);
+  color: var(--accent-ink);
+}
+
+.stream[data-shape='cards'] .app-item__btnlabel {
+  display: inline;
+}
+
+.stream[data-shape='cards'] .app-item[data-state='done'] .app-item__btn--main {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.stream[data-shape='cards'] .app-item[data-state='error'] .app-item__btn--main {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.stream[data-shape='cards'] .app-item__btn:not(.app-item__btn--main) {
+  width: 30px;
+  height: 30px;
+  font-size: 16px;
+  background: transparent;
+}
+
+.stream[data-shape='cards'] .app-item__btn:not(.app-item__btn--main):hover {
+  background: var(--surface-3);
+}
+
+.stream[data-shape='cards'][data-size='small'] {
+  --icon: 32px;
+  --plate: 50px;
+}
+
+/* Small cards are one line: no room for words on the button. */
+.stream[data-shape='cards'][data-size='small'] .app-item {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto;
+  align-items: center;
+  column-gap: 11px;
+  padding: 9px 10px;
+  border-radius: 16px;
+}
+
+.stream[data-shape='cards'][data-size='small'] .app-item__text {
+  padding-inline-end: 0;
+}
+
+.stream[data-shape='cards'][data-size='small'] .app-item__name {
+  -webkit-line-clamp: 1;
+}
+
+.stream[data-shape='cards'][data-size='small'] .app-item__actions {
+  grid-column: 3;
+}
+
+.stream[data-shape='cards'][data-size='small'] .app-item__btn--main {
+  width: 30px;
+  padding: 0;
+}
+
+.stream[data-shape='cards'][data-size='small'] :is(.app-item__btnlabel, .app-item__btn:not(.app-item__btn--main)) {
+  display: none;
+}
+
+.stream[data-shape='cards'][data-size='small'] .app-item__check {
+  top: 5px;
+  inset-inline: 5px auto;
+  opacity: 0;
+}
+
+.stream[data-shape='cards'][data-size='medium'] {
+  --icon: 46px;
+  --plate: 74px;
+}
+
+.stream[data-shape='cards'][data-size='large'] {
+  --icon: 68px;
+  --plate: 110px;
+}
+
+.stream[data-shape='cards'][data-size='large'] .app-item {
+  column-gap: 18px;
+  padding: 18px;
+  border-radius: 24px;
+}
+
+/* ── List ──────────────────────────────────────────────────────────────
+   Plain rows on one sheet of glass per category, in as many columns as fit. */
+
+.stream[data-shape='list'] .stream__body {
+  --cell: 520px;
+  --gap: 12px;
+}
+
+.stream[data-shape='list'] .shelf__items {
+  gap: 0;
+  border-radius: 18px;
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--glass-line), var(--shadow-plate);
+  overflow: hidden;
+}
+
+.stream[data-shape='list'] .app-item {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  height: var(--row);
+  padding-inline: 14px 10px;
+  box-shadow: 0 1px 0 var(--line);
+}
+
+.stream[data-shape='list'] .app-item:hover {
+  background: var(--glass-strong);
+}
+
+.stream[data-shape='list'] .app-item.is-selected {
+  background: var(--glass-gold);
+}
+
+.stream[data-shape='list'] .app-item:focus-visible {
+  outline-offset: -3px;
+  border-radius: 12px;
+}
+
+.stream[data-shape='list'] .app-item__text {
+  flex: 1;
+}
+
+.stream[data-shape='list'] .app-item__name {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: calc(var(--name) + 0.5px);
+}
+
+.stream[data-shape='list'] .app-item__btn {
+  opacity: 0;
+  background: transparent;
+  border-radius: var(--r-sm);
+}
+
+.stream[data-shape='list'] .app-item__btn:hover {
+  background: var(--surface-3);
+}
+
+.stream[data-shape='list'] .app-item__btn--main:hover {
+  background: var(--accent);
+}
+
+.stream[data-shape='list'][data-size='small'] {
+  --icon: 24px;
+}
+
+.stream[data-shape='list'][data-size='medium'] {
+  --icon: 34px;
+}
+
+.stream[data-shape='list'][data-size='large'] {
+  --icon: 50px;
+}
+
+/* One line per program when rows are small: name, then its details. */
+.stream[data-shape='list'][data-size='small'] .app-item__text {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.stream[data-shape='list'][data-size='small'] .app-item__title {
+  flex: 0 1 auto;
+}
+
+.stream[data-shape='list'][data-size='small'] .app-item__meta {
+  flex: 1 0 0;
+  min-width: 70px;
+}
+
+/* In rows and cards the same progress value is drawn as a line along the edge. */
+.stream:is([data-shape='cards'], [data-shape='list']) .app-item__progress {
+  inset: auto 0 0;
+  height: 3px;
+  background: var(--line-strong);
+}
+
+.stream:is([data-shape='cards'], [data-shape='list']) .app-item__progress::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: calc(var(--p) * 1%);
+  background: var(--accent-grad);
+}
+
+/* ── Changing the view ─────────────────────────────────────────────────
+   Programs glide from one arrangement to the next (lib/morph.js). */
+
+.content::view-transition-group(*) {
+  animation-duration: 420ms;
+  animation-timing-function: var(--ease-out);
+}
+
+.content::view-transition-old(*),
+.content::view-transition-new(*) {
+  animation-duration: 260ms;
+}
+
+/* ── View button and its menu ──────────────────────────────────────── */
+
+.viewbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 11px;
+  flex: 0 0 auto;
+  border-radius: var(--r);
+  background: var(--glass-strong);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+  transition: background var(--fast), color var(--fast);
+}
+
+.viewbtn:hover,
+.viewbtn:has(+ .viewmenu:popover-open) {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.viewbtn > i:first-child {
+  font-size: 17px;
+  color: var(--accent);
+}
+
+.viewbtn__chevron {
+  font-size: 13px;
+  opacity: 0.6;
+}
+
+.viewmenu {
+  position: fixed;
+  inset: auto;
+  position-area: block-end span-inline-start;
+  position-try-fallbacks: flip-inline, flip-block;
+  width: 372px;
+  margin: 8px 0 0;
+  padding: 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-float);
+  opacity: 0;
+  translate: 0 -6px;
+  transition: opacity 160ms var(--ease), translate 220ms var(--ease-out), display 220ms allow-discrete,
+    overlay 220ms allow-discrete;
+  -webkit-app-region: no-drag;
+}
+
+.viewmenu:popover-open {
+  opacity: 1;
+  translate: 0 0;
+}
+
+@starting-style {
+  .viewmenu:popover-open {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}
+
+.viewmenu__label {
+  margin: 0 2px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.viewmenu__shapes {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.viewmenu__shape {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 11px 2px 9px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 11.5px;
+  transition: background var(--fast), color var(--fast), box-shadow var(--fast);
+}
+
+.viewmenu__shape i {
+  font-size: 23px;
+}
+
+.viewmenu__shape:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.viewmenu__shape.is-on {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.viewmenu .seg {
+  width: 100%;
+}
+
+.viewmenu__hint {
+  margin: 12px 2px 0;
+  font-size: 11.5px;
+  color: var(--text-3);
+}

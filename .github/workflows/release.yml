@@ -1,0 +1,58 @@
+# Pushing a version tag (v2.3.1) builds the lite setup, checks it and publishes it
+# as a GitHub release. Every installed copy then finds it by itself, within a few
+# hours. The steps, and what to do before a tag: docs/RELEASING.md
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+# Enough to create the release and upload its files — nothing else.
+permissions:
+  contents: write
+
+# One release at a time, and never two of the same tag.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      # Where the release goes — and so where installed copies will look for
+      # updates, for as long as they are installed. This repository, unless the
+      # RELEASES_REPO variable names a public one for the releases alone.
+      SF_RELEASES_REPO: ${{ vars.RELEASES_REPO || github.repository }}
+      # The built-in token, unless releases go to that other repository; then a
+      # token for it in the RELEASES_TOKEN secret. Never part of the build.
+      GH_TOKEN: ${{ secrets.RELEASES_TOKEN || secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: The tag, package.json and the repository agree
+        run: node scripts/release.cjs check
+
+      - name: Install, exactly as locked
+        run: npm ci
+
+      - name: Tests
+        run: npm test
+
+      # The setup without the software library: the one updates are made of.
+      - name: Build the setup
+        run: npm run dist:lite
+
+      - name: One complete, matching set of files
+        run: node scripts/release.cjs verify
+
+      - name: Publish
+        run: node scripts/release.cjs publish
