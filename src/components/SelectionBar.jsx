@@ -3,12 +3,15 @@ import { useLang } from '../context/LangContext.jsx';
 import { useCatalog } from '../context/CatalogContext.jsx';
 import { useSelectedIds, useSelection } from '../context/SelectionContext.jsx';
 import { useDownloads } from '../context/DownloadsContext.jsx';
+import { useInstalls } from '../context/InstallsContext.jsx';
+import { takeAll } from '../lib/programState.js';
 import { inlineSize } from '../lib/stageLabels.js';
 
 /**
  * Floating action bar — appears the moment anything is selected and is the
  * answer to "give me all of these at once instead of one by one". It has one
- * action: everything selected is downloaded to the Downloads folder.
+ * action, which says what it is about to do: programs the admin marked are
+ * installed, everything else is saved to the Downloads folder.
  *
  * Hands the whole selection to the backend in a single call; the queue there
  * decides how many run concurrently, so a fifty-app batch is as safe as one.
@@ -18,6 +21,7 @@ export default function SelectionBar() {
   const { getApp } = useCatalog();
   const { clear } = useSelection();
   const { download } = useDownloads();
+  const { start } = useInstalls();
 
   const selectedIds = useSelectedIds();
 
@@ -34,8 +38,11 @@ export default function SelectionBar() {
   const ar = lang === 'ar';
   const sizeLabel = inlineSize(totalSize);
 
-  const handleDownload = () => {
-    download(apps.map((app) => ({ appId: app.id, appName: app.name })));
+  const take = takeAll(apps, lang);
+
+  const handleTake = () => {
+    if (take.install.length > 0) start(take.install.map((app) => app.id));
+    if (take.download.length > 0) download(take.download.map((app) => ({ appId: app.id, appName: app.name })));
     clear();
   };
 
@@ -60,9 +67,9 @@ export default function SelectionBar() {
         {ar ? 'مسح' : 'Clear'}
       </button>
 
-      <button type="button" className="btn btn--primary" onClick={handleDownload}>
-        <i className="ti ti-download" aria-hidden="true" />
-        {ar ? 'تنزيل الكل' : 'Download all'}
+      <button type="button" className="btn btn--primary" onClick={handleTake}>
+        <i className={`ti ${take.icon}`} aria-hidden="true" />
+        {take.label}
       </button>
     </div>
   );

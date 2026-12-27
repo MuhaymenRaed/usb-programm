@@ -1,0 +1,955 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   Installing programs
+   ───────────────────────────────────────────────────────────────────────────
+   The window that follows the programs the app installs by itself
+   (components/InstallModal.jsx) and the button in the header that stands for it
+   while it is in the background (components/InstallPill.jsx).
+
+   One thing is allowed to shine: the ring. It is the gold ring around the
+   brand's portrait, large, and it tells the whole story — it fills while a
+   program arrives, goes round while it is installed, and closes when everything
+   is through. Whatever is beside it stays quiet.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+:root {
+  /* Polished metal: the light travels round the ring as it does on the portrait. */
+  --ring-metal: conic-gradient(
+    from 215deg,
+    #c4923a,
+    #f6dfa0 17%,
+    #d9ab54 38%,
+    #f0cd80 57%,
+    #c4923a 80%,
+    #c4923a
+  );
+  --ring-tip: #f6dfa0;
+}
+
+[data-theme='light'] {
+  --ring-metal: conic-gradient(
+    from 215deg,
+    #a97a24,
+    #e0ba63 17%,
+    #b98a32 38%,
+    #d6ab50 57%,
+    #a97a24 80%,
+    #a97a24
+  );
+  --ring-tip: #b98a32;
+}
+
+/* ── The window ────────────────────────────────────────────────────────
+   It stays below the header, so the app can still be moved, minimised and
+   closed while it is open. */
+
+.inst {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: none;
+  place-items: center;
+  padding: calc(var(--header-h) + 4px) 24px 28px;
+  background: rgba(8, 7, 10, 0.64);
+  opacity: 0;
+  transition: opacity 220ms var(--ease), display 220ms allow-discrete;
+}
+
+[data-theme='light'] .inst {
+  background: rgba(42, 32, 16, 0.28);
+}
+
+.inst[data-open='true'] {
+  display: grid;
+  opacity: 1;
+}
+
+.app-shell:has(.inst[data-open='true']) .wc {
+  position: relative;
+  z-index: 71;
+}
+
+.inst__box {
+  display: flex;
+  inline-size: min(860px, 100%);
+  block-size: min(508px, 100%);
+  overflow: hidden;
+  border-radius: 26px;
+  background: var(--surface);
+  box-shadow: var(--shadow-float), 0 0 0 1px var(--line-strong);
+  outline: none;
+  translate: 0 12px;
+  scale: 0.985;
+  transition: translate 380ms var(--ease-out), scale 380ms var(--ease-out);
+}
+
+.inst[data-open='true'] .inst__box {
+  translate: none;
+  scale: none;
+}
+
+@starting-style {
+  .inst[data-open='true'] {
+    opacity: 0;
+  }
+  .inst[data-open='true'] .inst__box {
+    translate: 0 12px;
+    scale: 0.985;
+  }
+}
+
+/* ── The large side ────────────────────────────────────────────────────
+   Everything hangs from the top, so the ring keeps its place whatever is said
+   below it; what can be done stands at the bottom, level with the list's own
+   buttons. */
+
+.inst__stage {
+  --ring-size: 156px;
+  --ring-top: 46px;
+  flex: 0 0 316px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+  padding: var(--ring-top) 26px 18px;
+  overflow-y: auto;
+  background:
+    radial-gradient(
+      circle 190px at 50% calc(var(--ring-top) + var(--ring-size) / 2),
+      var(--accent-soft),
+      transparent
+    ),
+    var(--surface-2);
+  text-align: center;
+}
+
+.inst-ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  inline-size: var(--ring-size);
+  block-size: var(--ring-size);
+}
+
+/* The same outline three times: the track, what is filled, and the arc that
+   goes round. */
+.inst-ring::before,
+.inst-ring::after,
+.inst-ring__fill {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 5px;
+  border-radius: 50%;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+
+.inst-ring::before {
+  background: var(--line-strong);
+}
+
+.inst-ring__fill {
+  background: var(--ring-metal);
+  mask:
+    conic-gradient(#000 calc(var(--p) * 1%), transparent 0) intersect,
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  transition: --p 260ms linear, opacity 420ms var(--ease);
+}
+
+/* It stands still while it is not needed, so it fades where it stopped. */
+.inst-ring::after {
+  background:
+    radial-gradient(circle at 50% 2.5px, var(--ring-tip) 2.5px, transparent 3px),
+    conic-gradient(transparent 38%, var(--accent) 88%, var(--ring-tip));
+  opacity: 0;
+  animation: spin 1.6s linear infinite paused;
+  transition: opacity 420ms var(--ease);
+}
+
+.inst-ring[data-look='turn'] .inst-ring__fill {
+  opacity: 0;
+}
+
+.inst-ring[data-look='turn']::after {
+  opacity: 1;
+  animation-play-state: running;
+}
+
+/* The end of the story: the ring closes, then the mark is drawn. */
+.inst-ring[data-look='closed'] .inst-ring__fill {
+  animation: ring-close 760ms var(--ease) backwards;
+}
+
+@keyframes ring-close {
+  from {
+    --p: 0;
+  }
+}
+
+/* Somebody is needed: one calm wave after the other. */
+.inst-ring[data-look='call']::after {
+  inset: -1px;
+  padding: 1.5px;
+  background: var(--accent);
+  animation: ring-call 2.6s var(--ease) infinite;
+}
+
+@keyframes ring-call {
+  0% {
+    opacity: 0.7;
+    scale: 1;
+  }
+  70%,
+  100% {
+    opacity: 0;
+    scale: 1.17;
+  }
+}
+
+.inst-ring__plate {
+  --icon: calc(var(--ring-size) * 0.44);
+  display: grid;
+  place-items: center;
+  inline-size: calc(var(--ring-size) - 36px);
+  block-size: calc(var(--ring-size) - 36px);
+  border-radius: 50%;
+  background: var(--glass-plate);
+  box-shadow: inset 0 0 0 1px var(--glass-line);
+  animation: ring-settle 460ms var(--ease-out) backwards;
+}
+
+@keyframes ring-settle {
+  from {
+    opacity: 0;
+    scale: 0.88;
+  }
+}
+
+.inst-ring__sign {
+  font-size: calc(var(--ring-size) * 0.33);
+  color: var(--accent);
+}
+
+.inst-ring[data-look='rest'] .inst-ring__sign {
+  color: var(--text-3);
+}
+
+.inst-check {
+  inline-size: calc(var(--ring-size) * 0.46);
+  block-size: calc(var(--ring-size) * 0.46);
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The line starts a little before the path does, or its round end shows as a dot. */
+.inst-check path {
+  stroke-dasharray: 1 2;
+  animation: check-draw 420ms 520ms var(--ease) backwards;
+}
+
+/* One of several is installed: the mark takes the place of its icon, and a
+   moment later the next one does. */
+.inst-ring__plate > * {
+  grid-area: 1 / 1;
+}
+
+.inst-ring__plate > .app-icon {
+  transition: opacity 200ms var(--ease), scale 200ms var(--ease);
+}
+
+.inst-ring__plate > .app-icon:has(+ .inst-check) {
+  opacity: 0;
+  scale: 0.8;
+}
+
+.app-icon + .inst-check path {
+  animation: check-draw 300ms 140ms var(--ease) backwards;
+}
+
+@keyframes check-draw {
+  from {
+    stroke-dashoffset: 1.1;
+  }
+}
+
+.inst-words {
+  inline-size: 100%;
+  margin-top: 22px;
+  animation: ring-settle-words 420ms 60ms var(--ease-out) backwards;
+}
+
+@keyframes ring-settle-words {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+.inst-words__title {
+  display: -webkit-box;
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.inst-words__status {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 3px;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.inst-words__status[data-tone='busy'],
+.inst-words__status[data-tone='call'] {
+  color: var(--accent);
+}
+
+.inst-words__status[data-tone='lost'] {
+  color: var(--danger);
+}
+
+.inst-words__status[data-tone='done'] {
+  color: var(--ok);
+}
+
+.inst-words__clock {
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.inst-words__text {
+  margin-top: 8px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+
+.inst-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.inst__do {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 14px;
+}
+
+.inst-buttons__ask {
+  flex: 1 0 100%;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+/* A choice that is there, and not recommended. */
+.inst__link {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+  transition: background var(--fast), color var(--fast);
+}
+
+.inst__link:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+/* ── The list ──────────────────────────────────────────────────────── */
+
+.inst__side {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.inst__head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 24px 26px 12px;
+}
+
+.inst__title {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.inst__count {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+
+.inst__bar {
+  flex: 0 0 auto;
+  block-size: 4px;
+  margin-inline: 26px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--line-strong);
+  transition: --p 700ms var(--ease-out);
+}
+
+.inst__bar::before {
+  content: '';
+  display: block;
+  inline-size: calc(var(--p) * 1%);
+  block-size: 100%;
+  border-radius: inherit;
+  background: var(--accent-grad);
+}
+
+.inst__rows {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin-top: 12px;
+  padding: 2px 14px 14px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  list-style: none;
+}
+
+.inst-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  transition: background 420ms var(--ease);
+}
+
+.inst-row[data-front='true'] {
+  background: var(--accent-softer);
+}
+
+/* Whoever needs somebody is first in the list, and stays in sight. */
+.inst-row[data-stage='attention'] {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: linear-gradient(var(--accent-softer), var(--accent-softer)), var(--surface);
+}
+
+.inst-row > .app-icon {
+  transition: opacity 420ms var(--ease);
+}
+
+/* It comes to light when its turn comes. */
+.inst-row[data-stage='waiting'][data-front='false'] > .app-icon,
+.inst-row[data-stage='skipped'] > .app-icon,
+.inst-row[data-stage='stopped'] > .app-icon {
+  opacity: 0.5;
+}
+
+.inst-row__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.inst-row__name {
+  display: block;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 28px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color 420ms var(--ease);
+}
+
+.inst-row[data-stage='waiting'][data-front='false'] .inst-row__name,
+.inst-row[data-stage='skipped'] .inst-row__name,
+.inst-row[data-stage='stopped'] .inst-row__name {
+  color: var(--text-2);
+}
+
+.inst-row__text {
+  margin-bottom: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+
+.inst-row .inst-buttons {
+  justify-content: flex-start;
+  margin-block: 4px 6px;
+}
+
+.inst-row .inst-buttons .btn,
+.inst-row .inst-buttons .inst__link {
+  height: 30px;
+  font-size: 12.5px;
+}
+
+.inst-row .inst-buttons__ask {
+  text-align: start;
+}
+
+.inst-row__status {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  block-size: 28px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+  transition: opacity var(--fast);
+}
+
+.inst-row__status > i {
+  font-size: 14px;
+}
+
+.inst-row:is([data-stage='copying'], [data-stage='ready'], [data-stage='open']) .inst-row__status {
+  color: var(--text-2);
+}
+
+.inst-row:is([data-stage='installing'], [data-stage='attention'], [data-stage='waiting'][data-front='true']) .inst-row__status {
+  color: var(--accent);
+}
+
+.inst-row[data-stage='attention'] .inst-row__status {
+  font-weight: 600;
+}
+
+.inst-row[data-stage='done'] .inst-row__status {
+  color: var(--ok);
+}
+
+.inst-row:is([data-stage='failed'], [data-stage='closed'], [data-stage='declined']) .inst-row__status {
+  color: var(--danger);
+}
+
+/* Leaving one out: in place of its status, once the pointer is there. */
+.inst-row__skip {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 8px;
+  display: grid;
+  place-items: center;
+  inline-size: 28px;
+  block-size: 28px;
+  border-radius: 50%;
+  color: var(--text-2);
+  font-size: 15px;
+  opacity: 0;
+  transition: background var(--fast), color var(--fast), opacity var(--fast);
+}
+
+.inst-row__skip:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.inst-row:hover .inst-row__skip,
+.inst-row__skip:focus-visible {
+  opacity: 1;
+}
+
+.inst-row:hover .inst-row__status:has(+ .inst-row__skip),
+.inst-row__status:has(+ .inst-row__skip:focus-visible) {
+  opacity: 0;
+}
+
+@media (hover: none) {
+  .inst-row:has(.inst-row__skip) {
+    padding-inline-end: 44px;
+  }
+  .inst-row .inst-row__skip,
+  .inst-row:hover .inst-row__status:has(+ .inst-row__skip) {
+    opacity: 1;
+  }
+}
+
+.inst__foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 26px 18px;
+  border-top: 1px solid var(--line);
+}
+
+.inst__done {
+  margin-inline-start: auto;
+}
+
+.inst__foot > .inst__link {
+  margin-inline-start: -10px;
+}
+
+.inst__ask {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* ── One program only ─────────────────────────────────────────────────
+   No list, just the ring, its words and the buttons. Always the same height, so
+   nothing moves when the program is through. */
+
+.inst__box.is-single {
+  inline-size: min(404px, 100%);
+  block-size: min(424px, 100%);
+}
+
+.is-single .inst__stage {
+  flex: 1;
+  padding-bottom: 26px;
+}
+
+.is-single .inst__foot {
+  padding: 0;
+  border: 0;
+}
+
+.is-single .inst__done {
+  margin-inline: 0;
+}
+
+.is-single .btn--primary.inst__done {
+  min-width: 128px;
+}
+
+/* ── Smaller windows ───────────────────────────────────────────────── */
+
+@media (max-height: 640px) {
+  .inst__stage {
+    --ring-size: 132px;
+    --ring-top: 32px;
+  }
+  .inst-words {
+    margin-top: 18px;
+  }
+  .inst__head {
+    padding-top: 20px;
+  }
+}
+
+@media (max-width: 980px) {
+  .inst__stage {
+    flex-basis: 278px;
+    padding-inline: 20px;
+  }
+}
+
+/* ── The admin's switch ────────────────────────────────────────────────
+   One row: a bolt, what it means for this program, the switch
+   (components/DirectOption.jsx). The whole row can be clicked. */
+
+.direct {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: background var(--medium), border-color var(--medium);
+}
+
+.direct.is-on {
+  border-color: var(--accent-line);
+  background: var(--accent-softer);
+}
+
+.direct.is-disabled {
+  cursor: default;
+}
+
+.direct > i {
+  flex: 0 0 auto;
+  font-size: 20px;
+  color: var(--text-3);
+  transition: color var(--medium);
+}
+
+.direct.is-on > i {
+  color: var(--accent);
+}
+
+.direct__words {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.direct__label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.direct__text {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-3);
+  text-wrap: pretty;
+}
+
+.direct__failed {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--danger);
+}
+
+/* In a batch, beside each program that can be installed. */
+.lib-bolt {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--text-3);
+  font-size: 15px;
+  opacity: 0.6;
+  transition: background var(--fast), color var(--fast), opacity var(--fast);
+}
+
+.lib-bolt:hover:not(:disabled) {
+  background: var(--surface-3);
+  opacity: 1;
+}
+
+.lib-bolt[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  opacity: 1;
+}
+
+.lib-direct > i {
+  color: var(--accent);
+}
+
+.lib-direct__count {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}
+
+@media (max-width: 980px) {
+  .lib-direct__count {
+    display: none;
+  }
+}
+
+/* All programs of the library (components/DirectInstalls.jsx). */
+.directs {
+  width: min(460px, calc(100vw - 20px));
+  outline: none;
+}
+
+.directs > .drawer__head {
+  align-items: flex-start;
+  padding-bottom: 14px;
+}
+
+.directs__intro {
+  margin-top: 5px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+
+.directs__bar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 20px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.directs__search {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  background: var(--surface-2);
+}
+
+.directs__note {
+  margin: 12px 20px 0;
+}
+
+/* The scrollbar lies in the margin, so all switches stand in one line. */
+.directs__list {
+  flex: 1;
+  min-height: 0;
+  padding-block-end: 14px;
+  padding-inline-start: 8px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.directs__group {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 400px;
+}
+
+.directs__all,
+.directs__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.directs__group > .directs__all {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 16px 12px 8px;
+  background: var(--surface);
+}
+
+.directs__groupname {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.directs__bar .directs__groupname {
+  flex: 0 0 auto;
+}
+
+.directs__tally {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.directs__row {
+  min-height: 42px;
+  padding: 5px 12px;
+  border-radius: var(--r);
+  transition: background var(--fast);
+}
+
+.directs__row:hover {
+  background: var(--surface-2);
+}
+
+.directs__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── In the background ─────────────────────────────────────────────── */
+
+.instpill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  height: 34px;
+  padding-inline: 11px 14px;
+  border-radius: 99px;
+  background: var(--glass-gold);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  animation: rise 240ms var(--ease-out);
+  transition: filter var(--fast);
+}
+
+.instpill:hover {
+  filter: brightness(1.1);
+}
+
+.instpill > i {
+  font-size: 16px;
+  color: var(--accent-text);
+}
+
+/* This one may turn for minutes, while the PC has better things to do. Twenty
+   small steps a second cost less than half of a smooth turn, and at this size a
+   step is a single pixel. */
+.instpill__ring {
+  inline-size: 16px;
+  block-size: 16px;
+  padding: 2.5px;
+  border-radius: 50%;
+  background: conic-gradient(transparent 20%, var(--accent));
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: spin 2.4s steps(48) infinite;
+}
+
+.instpill[data-look='call'] {
+  background: var(--accent-grad);
+  box-shadow: 0 2px 10px var(--accent-glow);
+  color: var(--accent-ink);
+}
+
+.instpill[data-look='call'] > i {
+  color: inherit;
+}
+
+.instpill:is([data-look='done'], [data-look='lost']) {
+  background: var(--glass-strong);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.instpill[data-look='done'] > i {
+  color: var(--ok-text);
+}
+
+.instpill[data-look='lost'] > i {
+  color: var(--danger-text);
+}

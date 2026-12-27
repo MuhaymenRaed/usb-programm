@@ -177,6 +177,8 @@ module.exports = {
   // The icons reach the app through dist/ (Vite copies public/) and through
   // extraResources below — listing them here as well only packed a third copy.
   files: ['dist/**/*', 'electron/**/*', 'package.json'],
+  // PowerShell runs this one, and it cannot look inside app.asar.
+  asarUnpack: ['electron/services/setup/watcher.ps1'],
 
   afterPack: copyLibrary,
 
@@ -215,13 +217,13 @@ module.exports = {
   win: {
     target: 'nsis',
     icon: 'public/icon.ico',
-    // asInvoker, deliberately. See electron/services/localInstaller.js: an
-    // installer that needs administrator rights raises its own UAC prompt, so
-    // the app does not need to be elevated to install software — and demanding
-    // elevation up front cost far more than it bought. It put a UAC prompt in
-    // front of every launch, made the app unusable on an account without
-    // administrator rights, and silently broke drag-and-drop, because Windows
-    // refuses to pass drops from a normal Explorer window to an elevated one.
+    // asInvoker, deliberately. Setups that need administrator rights run from a
+    // helper that asks for them once per list (electron/setupHelper.js), so the
+    // app itself does not need them — and demanding them up front cost far more
+    // than it bought. It put a UAC prompt in front of every launch, made the app
+    // unusable on an account without administrator rights, and silently broke
+    // drag-and-drop, because Windows refuses to pass drops from a normal Explorer
+    // window to an elevated one.
     requestedExecutionLevel: 'asInvoker',
   },
 

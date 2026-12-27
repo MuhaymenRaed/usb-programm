@@ -36,14 +36,18 @@ contextBridge.exposeInMainWorld('serviceFlash', {
     pickFolder: () => ipcRenderer.invoke('library:pick-folder'),
     pickIcon: () => ipcRenderer.invoke('library:pick-icon'),
 
-    // [{ path, name, directory, size, suggestedName, suggestedVersion, ext }]
+    // [{ path, name, directory, size, suggestedName, suggestedVersion, ext, by }]
+    // `by`: who would install it — 'itself', 'app', 'person', or null when it can
+    // only be downloaded.
     inspect: (paths) => ipcRenderer.invoke('library:inspect', paths),
 
-    // { sources, name, nameAr, desc, descAr, version, categories[], iconPath }
+    // { sources, name, nameAr, desc, descAr, version, categories[], iconPath,
+    //   directInstall }
     add: (payload) => ipcRenderer.invoke('library:add', payload),
 
     // Several apps in one pass — one app per item, sharing one set of
-    // categories: { items: [{ sources, name, version, desc }], categories[] }
+    // categories: { items: [{ sources, name, version, desc, directInstall }],
+    // categories[] }
     // Resolves with { ok, added:[…], failed:[{ name, error }], count }.
     addMany: (payload) => ipcRenderer.invoke('library:add-many', payload),
 
@@ -51,6 +55,12 @@ contextBridge.exposeInMainWorld('serviceFlash', {
 
     createCategory: (meta) => ipcRenderer.invoke('library:create-category', meta),
     removeApp: (appId) => ipcRenderer.invoke('library:remove-app', appId),
+
+    // Has the app install these programs itself (true), or saves them to
+    // Downloads again (false). Resolves with { ok, changed, failed:[{ name, reason }] }.
+    setDirectInstall: (appIds, on) => ipcRenderer.invoke('library:set-direct-install', appIds, on),
+    // Who would install one of them: 'itself', 'app', 'person', or null.
+    whoInstalls: (appId) => ipcRenderer.invoke('library:who-installs', appId),
 
     // { stage, percent, copied, total, message } while a copy runs
     onProgress: (callback) => {
@@ -116,6 +126,42 @@ contextBridge.exposeInMainWorld('serviceFlash', {
     },
   },
 
+  /* ── Direct installs (programs the admin marked) ────────────────── */
+
+  installs: {
+    // The whole list as it is now: { active, asking, items: [{ id, name, nameAr,
+    // by, stage, over, copied, total, … }] } — see electron/services/installs.js.
+    get: () => ipcRenderer.invoke('installs:get'),
+
+    // Programs by their id in the library. What is not marked is not accepted.
+    start: (appIds) => ipcRenderer.invoke('installs:start', appIds),
+    // Once more, for what did not install. { byHand: true } opens its window.
+    retry: (appIds, options) => ipcRenderer.invoke('installs:retry', appIds, options),
+
+    skip: (appId) => ipcRenderer.invoke('installs:skip', appId),
+    // Starts nothing more; what is being installed finishes.
+    stop: () => ipcRenderer.invoke('installs:stop'),
+    // Goes on with the others while this program stays open.
+    release: (appId) => ipcRenderer.invoke('installs:release', appId),
+    // Brings a setup's window to the front.
+    show: (appId) => ipcRenderer.invoke('installs:show', appId),
+    // Forgets a list that is over.
+    clear: () => ipcRenderer.invoke('installs:clear'),
+
+    /** Every change, as the whole list. Returns a cleanup function. */
+    onState: (callback) => {
+      const handler = (_event, state) => callback(state);
+      ipcRenderer.on('installs:state', handler);
+      return () => ipcRenderer.removeListener('installs:state', handler);
+    },
+    /** The many small steps of copying one: { id, copied, total }. */
+    onProgress: (callback) => {
+      const handler = (_event, step) => callback(step);
+      ipcRenderer.on('installs:progress', handler);
+      return () => ipcRenderer.removeListener('installs:progress', handler);
+    },
+  },
+
   /* ── Updates of the app itself ──────────────────────────────────── */
 
   updates: {
@@ -126,7 +172,8 @@ contextBridge.exposeInMainWorld('serviceFlash', {
     download: () => ipcRenderer.invoke('updates:download'),
     cancel: () => ipcRenderer.invoke('updates:cancel'),
     // Closes the app, installs and opens it again. { ok:false, busy } while
-    // programs are being copied: busy is 'downloads' or 'library'.
+    // programs are being copied or installed: busy is 'installs', 'downloads' or
+    // 'library'.
     install: () => ipcRenderer.invoke('updates:install'),
     later: () => ipcRenderer.invoke('updates:later'),
 

@@ -1,8 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import DirectInstalls from '../DirectInstalls.jsx';
+import DirectOption from '../DirectOption.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { useCatalog } from '../../context/CatalogContext.jsx';
 import { appIdentity } from '../../lib/appIdentity.js';
 import { suggestDescription } from '../../lib/describe.js';
+import { NONE, chooseAll, chooseOne, isDirect, isDirectTogether } from '../../lib/directChoice.js';
+import { directSummary, directText } from '../../lib/directText.js';
 import { formatSize } from '../../lib/stageLabels.js';
 
 /**
@@ -28,6 +33,13 @@ import { formatSize } from '../../lib/stageLabels.js';
  * The batch reading is the default for a multi-item drop because it is what
  * a multi-item drop almost always is, and the one case it is not — an installer
  * plus the data folder it needs — is one click away on the switch in step 1.
+ *
+ * DOWNLOADED, OR INSTALLED BY THE APP
+ * ───────────────────────────────────
+ * That is the one thing no file name tells, so step 2 asks: for one program, or
+ * for the whole batch with a bolt beside each item to make it an exception. For
+ * what is in the library already there is the list behind "Direct install" in
+ * the header (DirectInstalls.jsx).
  */
 
 const EMPTY_FORM = { name: '', nameAr: '', version: '', desc: '' };
@@ -43,11 +55,12 @@ const deriveItem = (item) => ({
   name: item.suggestedName || item.name,
   version: item.suggestedVersion || '',
   kind: ARCHIVE_EXT.test(item.ext || '') ? 'reveal' : 'install',
+  by: item.by, // who would install it, or null
 });
 
 export default function LibraryTab() {
   const { lang } = useLang();
-  const { allCategories, appCount, root, writable, skipped, rescan, loading } = useCatalog();
+  const { allCategories, apps, appCount, root, writable, skipped, rescan, loading } = useCatalog();
   const ar = lang === 'ar';
 
   const [sources, setSources] = useState([]);
@@ -62,6 +75,8 @@ export default function LibraryTab() {
   // "These several files are actually ONE program" — the escape hatch from the
   // batch reading of a multi-item drop.
   const [combine, setCombine] = useState(false);
+  const [choice, setChoice] = useState(NONE); // which of them install directly
+  const [managing, setManaging] = useState(false); // the list for the whole library
 
   const dragDepth = useRef(0);
 
@@ -200,6 +215,17 @@ export default function LibraryTab() {
 
   const isArchive = sources.length > 0 && sources.every((item) => ARCHIVE_EXT.test(item.ext || ''));
 
+  // Several files that make up one program are installed by whichever can be.
+  const by = sources.length > 0 ? sources.find((item) => item.by)?.by ?? null : undefined;
+  const installsDirectly = isDirectTogether(choice, sources);
+
+  const ableItems = batchItems.filter((item) => item.by);
+  const directItems = batchItems.filter((item) => isDirect(choice, item));
+
+  // What the library holds already.
+  const able = useMemo(() => [...apps.values()].filter((app) => app.canInstall), [apps]);
+  const directCount = able.filter((app) => app.directInstall).length;
+
   const placeholderDesc = useMemo(
     () => suggestDescription({
       name: form.name.trim() || (ar ? 'البرنامج' : 'This app'),
@@ -230,6 +256,7 @@ export default function LibraryTab() {
     setPicked([]);
     setProgress(null);
     setCombine(false);
+    setChoice(NONE);
   }, []);
 
   const removeSource = useCallback((path) => {
@@ -255,6 +282,7 @@ export default function LibraryTab() {
       categories: picked,
       categoryNames,
       iconPath: icon?.path || null,
+      directInstall: installsDirectly,
     });
 
     if (result?.ok) {
@@ -266,7 +294,7 @@ export default function LibraryTab() {
       };
     }
     return result;
-  }, [sources, form, placeholderDesc, picked, categoryNames, icon, ar]);
+  }, [sources, form, placeholderDesc, picked, categoryNames, icon, installsDirectly, ar]);
 
   const submitMany = useCallback(async () => {
     const shelf = label(picked[0]);
@@ -276,6 +304,7 @@ export default function LibraryTab() {
         name: item.name,
         version: item.version,
         desc: suggestDescription({ name: item.name, categoryName: shelf, kind: item.kind }, lang),
+        directInstall: isDirect(choice, item),
       })),
       categories: picked,
       categoryNames,
@@ -304,7 +333,7 @@ export default function LibraryTab() {
       };
     }
     return { ok: false, error: failed[0]?.error || result?.error };
-  }, [batchItems, picked, categoryNames, label, lang, ar]);
+  }, [batchItems, choice, picked, categoryNames, label, lang, ar]);
 
   const submit = useCallback(async () => {
     if (!canSubmit) return;
@@ -366,6 +395,13 @@ export default function LibraryTab() {
           </div>
         </dl>
         <div className="lib-head__actions">
+          {able.length > 0 && (
+            <button type="button" className="btn btn--quiet lib-direct" onClick={() => setManaging(true)}>
+              <i className="ti ti-bolt" aria-hidden="true" />
+              {ar ? 'التثبيت المباشر' : 'Direct install'}
+              <span className="lib-direct__count">{`${directCount}/${able.length}`}</span>
+            </button>
+          )}
           <button type="button" className="btn btn--quiet" onClick={() => window.serviceFlash?.openSoftwareFolder?.()}>
             <i className="ti ti-folder-open" aria-hidden="true" />
             {ar ? 'فتح المجلد' : 'Open folder'}
@@ -465,8 +501,8 @@ export default function LibraryTab() {
                   <span className="lib-mode__sub">
                     {isBatch
                       ? (ar
-                        ? 'الاسم والإصدار والوصف تُؤخذ تلقائياً من أسماء الملفات. أنت تختار الفئة فقط.'
-                        : 'Name, version and description are taken from the file names. The category is the only thing you choose.')
+                        ? 'الاسم والإصدار والوصف تُؤخذ تلقائياً من أسماء الملفات، والفئة من اختيارك.'
+                        : 'Name, version and description are taken from the file names. The category is yours to choose.')
                       : (ar
                         ? 'مناسب لمثبّت مع ملفاته المرافقة — املأ التفاصيل في الخطوة 2.'
                         : 'Right for an installer plus the files it needs — fill in the details in step 2.')}
@@ -535,6 +571,19 @@ export default function LibraryTab() {
                           ].filter(Boolean).join(' · ')}
                         </bdi>
                       </span>
+                      {item.by && (
+                        <button
+                          type="button"
+                          className="lib-bolt"
+                          onClick={() => setChoice((current) => chooseOne(current, item.path))}
+                          aria-pressed={isDirect(choice, item)}
+                          aria-label={`${ar ? 'التثبيت مباشرة' : 'Install directly'}: ${item.name}`}
+                          title={directText({ on: isDirect(choice, item), by: item.by }, lang)}
+                          disabled={busy}
+                        >
+                          <i className="ti ti-bolt" aria-hidden="true" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="lib-file__remove"
@@ -570,6 +619,14 @@ export default function LibraryTab() {
                     : 'Each name and version comes from its own file name, the icon is read out of the installer itself, and a description is written for each one. Anything can be adjusted afterwards from the app’s own page.'}
                 </span>
               </p>
+              <DirectOption
+                several
+                on={directItems.length > 0 && directItems.length === ableItems.length}
+                mixed={directItems.length > 0 && directItems.length < ableItems.length}
+                onChange={(on) => setChoice(chooseAll(on))}
+                text={directSummary({ direct: directItems.length, able: ableItems.length, total: batchItems.length }, lang)}
+                disabled={busy || ableItems.length === 0}
+              />
             </section>
           ) : (
           <section className="lib-step lib-step--details">
@@ -675,6 +732,13 @@ export default function LibraryTab() {
                 )}
               </div>
             </div>
+
+            <DirectOption
+              on={installsDirectly}
+              onChange={(on) => setChoice(chooseAll(on))}
+              text={directText({ on: installsDirectly, by }, lang)}
+              disabled={busy || by === null}
+            />
           </section>
           )}
 
@@ -826,6 +890,11 @@ export default function LibraryTab() {
           </button>
         </div>
       </footer>
+
+      {managing && createPortal(
+        <DirectInstalls onClose={() => setManaging(false)} />,
+        document.querySelector('.app-shell'),
+      )}
     </div>
   );
 }

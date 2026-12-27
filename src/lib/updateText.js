@@ -68,6 +68,10 @@ export const errorText = (error, lang) => pick(ERRORS[error?.code] || ERRORS.unk
 
 /** Why "Restart and install" has to wait. */
 const BUSY = {
+  installs: {
+    en: 'Programs are still being installed. Let that finish first.',
+    ar: 'ما زالت البرامج قيد التثبيت. انتظر حتى تكتمل.',
+  },
   downloads: {
     en: 'Downloads are still running. Let them finish, or cancel them first.',
     ar: 'ما زالت التنزيلات جارية. انتظر اكتمالها أو ألغها أولاً.',

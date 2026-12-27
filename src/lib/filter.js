@@ -104,3 +104,34 @@ export function buildGroups({ categories, apps, categoryId, query = '', lang, us
 
   return groups;
 }
+
+/** How many programs, and how many folders and archives, these groups hold. */
+export function countTypes(groups) {
+  const counts = { all: 0, program: 0, files: 0 };
+  for (const { apps } of groups) {
+    for (const app of apps) {
+      counts.all += 1;
+      counts[app.group] += 1;
+    }
+  }
+  return counts;
+}
+
+/** The groups that buildGroups made, with only the apps that `keep` says yes to. */
+export function narrow(groups, keep) {
+  return groups
+    .map((group) => {
+      const apps = group.apps.filter(keep);
+      return { ...group, apps, ids: apps.map((app) => app.id) };
+    })
+    .filter((group) => group.apps.length > 0);
+}
+
+/**
+ * Only the programs ('program'), or only the folders and archives ('files').
+ * What an app counts as is decided once, by the scanner
+ * (electron/services/offlineCatalog.js).
+ */
+export function onlyType(groups, type) {
+  return type === 'all' ? groups : narrow(groups, (app) => app.group === type);
+}

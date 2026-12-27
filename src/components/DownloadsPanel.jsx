@@ -2,8 +2,8 @@ import React, { useState, useEffect, useCallback, useRef, memo } from 'react';
 import AppIcon from './AppIcon.jsx';
 import { useLang } from '../context/LangContext.jsx';
 import { useCatalog } from '../context/CatalogContext.jsx';
-import { useDownloads, useAllDownloads, ACTIVE_STAGES } from '../context/DownloadsContext.jsx';
-import { downloadStatus } from '../lib/stageLabels.js';
+import { useDownloads, useAllDownloads } from '../context/DownloadsContext.jsx';
+import { ACTIVE_STAGES, downloadStatus } from '../lib/stageLabels.js';
 import { appsCount } from '../lib/count.js';
 
 /**

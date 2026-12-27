@@ -7,12 +7,14 @@ import { SettingsProvider } from './context/SettingsContext.jsx';
 import { CatalogProvider } from './context/CatalogContext.jsx';
 import { SelectionProvider } from './context/SelectionContext.jsx';
 import { DownloadsProvider } from './context/DownloadsContext.jsx';
+import { InstallsProvider } from './context/InstallsContext.jsx';
 import { UpdatesProvider } from './context/UpdatesContext.jsx';
 import '@tabler/icons-webfont/tabler-icons.min.css';
 import './styles/fonts.css';
 import './styles/global.css';
 import './styles/views.css';
 import './styles/updates.css';
+import './styles/installs.css';
 
 // No StrictMode: it double-invokes effects in development, which mounts the
 // single download-progress IPC subscription twice and makes every progress event
@@ -24,11 +26,13 @@ ReactDOM.createRoot(document.getElementById('root')).render(
       <SettingsProvider>
         <CatalogProvider>
           <DownloadsProvider>
-            <SelectionProvider>
-              <UpdatesProvider>
-                <App />
-              </UpdatesProvider>
-            </SelectionProvider>
+            <InstallsProvider>
+              <SelectionProvider>
+                <UpdatesProvider>
+                  <App />
+                </UpdatesProvider>
+              </SelectionProvider>
+            </InstallsProvider>
           </DownloadsProvider>
         </CatalogProvider>
       </SettingsProvider>

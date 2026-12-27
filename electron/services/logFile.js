@@ -2,28 +2,30 @@ const os = require('os');
 const path = require('path');
 
 /**
- * The log of everything the updater does: every look, the versions it found,
- * downloads, installs and errors. It is what to ask for when a PC does not
- * update: %APPDATA%\service-flash-usb\logs\updates.log
+ * The logs in %APPDATA%\service-flash-usb\logs, for when something did not work
+ * on a PC nobody can look at:
  *
- * Kept small — at half a megabyte the file becomes updates.old.log, replacing the
- * one before it — and free of anything personal: the Windows account name, which
- * is part of every path on the PC, is written as %USERPROFILE%.
+ *   updates.log   every look for a new version, what was found, and errors
+ *   installs.log  every program installed directly, and how it ended
+ *
+ * Kept small — at half a megabyte `updates.log` becomes `updates.old.log`,
+ * replacing the one before it — and free of anything personal: the Windows account
+ * name, which is part of every path on the PC, is written as %USERPROFILE%.
  */
 const MAX_SIZE = 512 * 1024;
 
-function createUpdateLog(dir) {
+function createLog(dir, name) {
   // The /node entry: files only. The default one also opens a channel to the
   // page, which has no business in this log.
-  const log = require('electron-log/node').create({ logId: 'updates' });
+  const log = require('electron-log/node').create({ logId: name });
 
   const { file, console: terminal } = log.transports;
-  file.resolvePathFn = () => path.join(dir, 'updates.log');
+  file.resolvePathFn = () => path.join(dir, `${name}.log`);
   file.maxSize = MAX_SIZE;
   file.level = 'info';
   file.format = '[{y}-{m}-{d} {h}:{i}:{s}] [{level}] {text}';
   terminal.level = 'warn';
-  terminal.format = '[updates] {text}';
+  terminal.format = `[${name}] {text}`;
 
   const home = os.homedir();
   const forms = [home, home.replace(/\\/g, '/'), encodeURI(home.replace(/\\/g, '/'))];
@@ -37,4 +39,4 @@ function createUpdateLog(dir) {
   return log;
 }
 
-module.exports = { createUpdateLog };
+module.exports = { createLog };

@@ -157,6 +157,14 @@
   color: var(--danger-text);
 }
 
+/* The app installs this one itself, instead of saving it to Downloads. */
+.app-item__direct {
+  margin-inline-end: 4px;
+  font-size: 1.1em;
+  vertical-align: -0.08em;
+  color: var(--accent-text);
+}
+
 /* "Filed under N categories" — quiet, and only there when it is true. */
 .app-item__tag {
   display: inline-flex;

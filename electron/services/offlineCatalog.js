@@ -18,7 +18,7 @@ const { resolveRoot } = require('../libraryPaths');
  *     01 - Drivers/                 ← a category (the "01 - " prefix only sorts)
  *       _category.json              ← optional {id,name,nameAr,icon,color,desc}
  *       Driver Booster/             ← an app (a folder)
- *         _app.json                 ← optional {name,desc,version,run,categories}
+ *         _app.json                 ← optional {name,desc,version,run,categories,directInstall}
  *         icon.png                  ← optional custom tile icon
  *         Setup.exe                 ← the payload
  *       Snappy Driver.exe           ← an app (a loose file)
@@ -63,11 +63,54 @@ const LIBRARY_FILES = new Set(['readme.txt', 'how-to-add-software.txt', '_librar
  */
 const KIND = Object.freeze({ INSTALL: 'install', REVEAL: 'reveal', RUN: 'run', COPY: 'copy' });
 
+/** What Windows can start. Only these can be installed directly from the app. */
+const canStart = (kind) => kind === KIND.INSTALL || kind === KIND.RUN;
+
 function classify(ext) {
   if (INSTALLER_EXT.has(ext)) return KIND.INSTALL;
   if (ARCHIVE_EXT.has(ext)) return KIND.REVEAL;
   if (SCRIPT_EXT.has(ext)) return KIND.RUN;
   return KIND.COPY;
+}
+
+/* ── Direct install ───────────────────────────────────────────────── */
+
+/**
+ * Programs the admin wants installed directly from the app, instead of being
+ * saved to Downloads. A program in a folder of its own says so in `_app.json`
+ * (`"directInstall": true`). A loose file has no place for details, so its
+ * category names it: `"directInstall": ["Google Chrome.exe"]` in
+ * `_category.json`, or in `_library.json` for files next to the categories.
+ */
+function namedFiles(value) {
+  const names = Array.isArray(value) ? value.filter((name) => typeof name === 'string') : [];
+  return new Set(names.map((name) => name.toLowerCase()));
+}
+
+/* ── Programs, or folders and archives ────────────────────────────── */
+
+const PACKAGE_EXT = new Set(['.msi', '.msix', '.msixbundle', '.appx', '.appxbundle']);
+const SETUP_FILE = /(^|[^a-z])(setup|install|installer)([^a-z]|$)/i;
+
+/**
+ * The two halves a selection is made of: what is installed or run on one side
+ * ("program"), what is opened, unpacked or simply kept on the other ("files").
+ *
+ * A folder belongs to the second half even when there is a program somewhere
+ * inside it — a portable tool is a folder to whoever put it there. It counts as
+ * a program when its setup lies right on top, and whenever the admin has it
+ * installed directly.
+ */
+function groupOfFolder({ kind, directInstall, dir, payload, content }) {
+  if (!canStart(kind)) return 'files';
+  if (directInstall) return 'program';
+
+  const only = content.length === 1 ? content[0] : null;
+  if (only && !only.isDirectory()) return 'program';
+
+  const inside = path.relative(only ? path.join(dir, only.name) : dir, payload);
+  const isSetup = PACKAGE_EXT.has(path.extname(inside).toLowerCase()) || SETUP_FILE.test(inside.replace(/_/g, ' '));
+  return !inside.includes(path.sep) && isSetup ? 'program' : 'files';
 }
 
 /* ── Name / version cleaning ──────────────────────────────────────── */
@@ -311,9 +354,9 @@ function hasAnyFile(dir, depth = 0) {
  *   · hasAnyFile (above)            — whether the folder has content at all
  * Only the last one can remove a folder from the catalog, and it is exact.
  */
-function inspectAppFolder(dir, explicitRun) {
+function inspectAppFolder(dir, explicitRun, files = SIZE_BUDGET) {
   const appKey = productKey(path.basename(dir));
-  const budget = { files: SIZE_BUDGET };
+  const budget = { files };
 
   let best = null;
   let bestScore = -Infinity;
@@ -393,6 +436,21 @@ function inspectAppFolder(dir, explicitRun) {
   return { payload: best, size: totalSize, empty: !hasAnyFile(dir) };
 }
 
+/** Enough to come across the program; the size of the folder is not asked for. */
+const GLANCE = 1500;
+
+/**
+ * The program a file or a folder stands for, before it is in the library: the
+ * file itself, or the one in the folder that would be run. null when there is
+ * nothing Windows could start.
+ */
+function programIn(target) {
+  const found = fs.statSync(target).isDirectory()
+    ? inspectAppFolder(target, null, GLANCE).payload
+    : { file: target, kind: classify(path.extname(target).toLowerCase()) };
+  return found && canStart(found.kind) ? found.file : null;
+}
+
 /* ── Scanning ─────────────────────────────────────────────────────── */
 
 /** Normalised extra category ids declared in _app.json ("categories": [...]). */
@@ -437,6 +495,11 @@ function buildAppFromFolder(dir, entryName, categoryId, skipped) {
   const auto = cleanName(entryName);
   const name = meta.name || auto.name;
 
+  const kindInUse = meta.mode || kind;
+  const directInstall = meta.directInstall === true && canStart(kindInUse);
+  const ownIcon = meta.icon ? path.basename(String(meta.icon)).toLowerCase() : null;
+  const content = entries.filter((entry) => !isLibraryNoise(entry.name) && entry.name.toLowerCase() !== ownIcon);
+
   return {
     id: `sw:${categoryId}/${slugify(name)}`,
     name,
@@ -444,7 +507,10 @@ function buildAppFromFolder(dir, entryName, categoryId, skipped) {
     desc: meta.desc || readInfoText(dir, entries) || null,
     descAr: meta.descAr || null,
     version: meta.version || auto.version || null,
-    kind: meta.mode || kind,
+    kind: kindInUse,
+    canInstall: canStart(kindInUse),
+    directInstall,
+    group: groupOfFolder({ kind: kindInUse, directInstall, dir, payload: target, content }),
     payload: target,
     dir,
     size,
@@ -485,7 +551,7 @@ function isLibraryNoise(name) {
   return false;
 }
 
-function buildAppFromFile(dir, entryName, categoryId) {
+function buildAppFromFile(dir, entryName, categoryId, direct) {
   if (isLibraryNoise(entryName)) return null;
 
   const ext = path.extname(entryName).toLowerCase();
@@ -508,6 +574,9 @@ function buildAppFromFile(dir, entryName, categoryId) {
     descAr: null,
     version: auto.version,
     kind,
+    canInstall: canStart(kind),
+    directInstall: canStart(kind) && direct.has(entryName.toLowerCase()),
+    group: canStart(kind) ? 'program' : 'files',
     payload: full,
     dir,
     folderApp: false,
@@ -552,6 +621,7 @@ function scanCategory(root, folderName, skipped) {
   const auto = cleanName(folderName);
   const name = meta.name || auto.name;
   const id = slugify(meta.id || name);
+  const direct = namedFiles(meta.directInstall);
 
   const apps = [];
   const seen = new Set();
@@ -572,7 +642,7 @@ function scanCategory(root, folderName, skipped) {
 
     const app = entry.isDirectory()
       ? buildAppFromFolder(path.join(dir, entry.name), entry.name, id, skipped)
-      : buildAppFromFile(dir, entry.name, id);
+      : buildAppFromFile(dir, entry.name, id, direct);
 
     if (!app) continue;
     // Two entries can clean down to the same name; keep ids unique.
@@ -706,8 +776,9 @@ function scanCatalog({ force = false } = {}) {
   // Installers dropped straight into software/ rather than into a category
   // (what happens when someone is in a hurry) still show up, under "Other".
   if (looseFiles.length) {
+    const direct = namedFiles(readJson(path.join(root, '_library.json'))?.directInstall);
     const apps = looseFiles
-      .map((file) => buildAppFromFile(root, file, 'other'))
+      .map((file) => buildAppFromFile(root, file, 'other', direct))
       .filter(Boolean)
       .sort(byOrderThenName);
     if (apps.length) {
@@ -771,6 +842,7 @@ module.exports = {
   getOfflineApp,
   isOfflineId,
   findRoot,
+  programIn,
   KIND,
   cleanName,
   slugify,

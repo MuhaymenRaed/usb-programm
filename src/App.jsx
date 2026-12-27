@@ -11,6 +11,7 @@ import AboutTab from './components/tabs/AboutTab.jsx';
 import DownloadsPanel from './components/DownloadsPanel.jsx';
 import SelectionBar from './components/SelectionBar.jsx';
 import AppDetail from './components/AppDetail.jsx';
+import InstallModal from './components/InstallModal.jsx';
 import { useCatalog } from './context/CatalogContext.jsx';
 import { useWheelSize } from './hooks/useView.js';
 
@@ -105,6 +106,7 @@ export default function App() {
         <SelectionBar />
         <DownloadsPanel />
         {detailId && <AppDetail appId={detailId} onClose={closeDetail} />}
+        <InstallModal />
       </div>
     </div>
   );

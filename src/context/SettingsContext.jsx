@@ -4,7 +4,7 @@ import React, { createContext, useContext, useState, useCallback, useEffect } fr
  * App-wide user preferences, persisted to localStorage so they survive
  * restarts and updates. These are *real* settings with observable effects:
  *
- *   notifications     a desktop alert when downloads finish
+ *   notifications     a desktop alert when downloads or installs finish
  *   movingBackground  the living background moves (off: it holds still)
  *   viewShape         how programs are drawn: icons, circles, honeycomb…
  *   viewSize          small, medium or large

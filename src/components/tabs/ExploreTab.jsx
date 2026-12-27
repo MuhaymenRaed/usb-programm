@@ -1,50 +1,39 @@
 import React, { useMemo, useState, useCallback } from 'react';
 import AppStream from '../AppStream.jsx';
+import TypeBar, { NothingOfType, useTypes } from '../TypeBar.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { useCatalog } from '../../context/CatalogContext.jsx';
-import { useSelection, useSelectionCount } from '../../context/SelectionContext.jsx';
 import { buildGroups } from '../../lib/filter.js';
 import { useSideScroll } from '../../hooks/useSideScroll.js';
-import { appsCount } from '../../lib/count.js';
 
 /**
  * Explore — every category in one continuous, infinitely scrolling stream.
  *
  * This is the "browse and grab as you go" surface: no paging, no tab hopping.
- * The chip row across the top jumps to a category without leaving the page, and
- * a filter narrows the stream to a subset when the whole library is too much.
+ * The chip row across the top narrows it to one category without leaving the
+ * page, and the bar below that to programs, or to folders and archives.
  */
 export default function ExploreTab({ searchQuery = '', onInfo }) {
   const { lang } = useLang();
   const { categories, apps, hasLibrary, loading } = useCatalog();
-  const { setMany } = useSelection();
   const [filter, setFilter] = useState(null); // null = everything
   const chips = useSideScroll([categories.length, lang]);
 
-  const groups = useMemo(
+  const everything = useMemo(
     () => buildGroups({ categories, apps, categoryId: filter, query: searchQuery, lang, useSections: false }),
     [categories, apps, filter, searchQuery, lang],
   );
 
-  const visibleIds = useMemo(() => groups.flatMap((group) => group.ids), [groups]);
+  const types = useTypes(everything);
+  const { type, setType, counts, groups } = types;
 
   // What "All" would show, whichever category is filtered right now.
   const allCount = useMemo(
     () => (filter === null
-      ? visibleIds.length
+      ? counts.all
       : buildGroups({ categories, apps, query: searchQuery, lang, useSections: false })
         .reduce((sum, group) => sum + group.ids.length, 0)),
-    [filter, visibleIds.length, categories, apps, searchQuery, lang],
-  );
-
-  // One button, both directions: pressing it again undoes it. Anything else
-  // leaves the only way to clear a 400-app selection buried in the action bar.
-  const selectedShown = useSelectionCount(visibleIds);
-  const allShownSelected = visibleIds.length > 0 && selectedShown === visibleIds.length;
-
-  const toggleAllShown = useCallback(
-    () => setMany(visibleIds, !allShownSelected),
-    [setMany, visibleIds, allShownSelected],
+    [filter, counts.all, categories, apps, searchQuery, lang],
   );
 
   // Clicking an active chip clears the filter, so the chip row toggles between
@@ -55,7 +44,6 @@ export default function ExploreTab({ searchQuery = '', onInfo }) {
   );
 
   const ar = lang === 'ar';
-  const totalShown = visibleIds.length;
 
   // First run after setup: the library folder exists but nothing is in it yet.
   // Point at the one screen that fixes that instead of an anonymous "no results".
@@ -114,32 +102,11 @@ export default function ExploreTab({ searchQuery = '', onInfo }) {
         ))}
       </div>
 
-      {totalShown > 0 && (
-        <div className="explore__bar">
-          <span className="explore__hint">
-            {selectedShown > 0
-              ? (ar
-                ? `${selectedShown} من ${totalShown} محدَّد`
-                : `${selectedShown} of ${totalShown} selected`)
-              : (ar
-                ? `${appsCount(totalShown, lang)} — اضغط على أي برنامج لتحديده`
-                : `${appsCount(totalShown, lang)} — click any program to select it`)}
-          </span>
-          <button
-            type="button"
-            className={`btn btn--quiet${allShownSelected ? ' is-on' : ''}`}
-            onClick={toggleAllShown}
-            aria-pressed={allShownSelected}
-          >
-            <i className={`ti ${allShownSelected ? 'ti-square-off' : 'ti-checkbox'}`} aria-hidden="true" />
-            {allShownSelected
-              ? (ar ? 'إلغاء تحديد الكل' : 'Deselect all')
-              : (ar ? 'تحديد الكل' : 'Select all')}
-          </button>
-        </div>
-      )}
+      <TypeBar {...types} />
 
-      <AppStream groups={groups} onInfo={onInfo} resetKey={[filter, searchQuery]} />
+      {counts.all > 0 && groups.length === 0
+        ? <NothingOfType type={type} onShowAll={() => setType('all')} />
+        : <AppStream groups={groups} onInfo={onInfo} resetKey={[filter, type, searchQuery]} />}
     </div>
   );
 }

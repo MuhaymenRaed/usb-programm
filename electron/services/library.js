@@ -3,7 +3,8 @@ const fsp = require('fs/promises');
 const path = require('path');
 
 const { resolveRoot, resetRoot, canWrite, isDevelopment } = require('../libraryPaths');
-const { scanCatalog, getOfflineApp, slugify, cleanName } = require('./offlineCatalog');
+const { scanCatalog, getOfflineApp, slugify, cleanName, programIn } = require('./offlineCatalog');
+const { isScript, recogniseSetup, whoInstalls } = require('./setup/setupType');
 
 /**
  * The writable software library.
@@ -200,8 +201,9 @@ const README_TEXT = [
   'Sajad Tech — software library',
   '=============================',
   '',
-  'Everything in this folder is offered for download in the app. Add software',
-  'either from the app (Library ▸ Add Application) or straight from Explorer —',
+  'Everything in this folder is offered in the app: to be saved to the Downloads',
+  'folder, or installed by the app itself (see INSTALLING DIRECTLY). Add software',
+  'either from the app (Library ▸ Add an application) or straight from Explorer —',
   'both produce the same layout, and the app picks up either one on a rescan.',
   '',
   'LAYOUT',
@@ -212,7 +214,7 @@ const README_TEXT = [
   '      Driver Booster/        <- an app (a folder)',
   '        _app.json            <- optional metadata, see below',
   '        icon.png             <- optional custom tile icon',
-  '        Setup.exe            <- the payload that actually runs',
+  '        Setup.exe            <- the program, or the setup that installs it',
   '      Snappy Driver.exe      <- an app (a single loose file) also works',
   '',
   'Nothing has to be declared: folder and file names are cleaned into display',
@@ -228,10 +230,26 @@ const README_TEXT = [
   '    "version": "11.5",',
   '    "categories": ["drivers", "utilities"],   <- appears under BOTH, one copy',
   '    "icon": "icon.png",',
-  '    "run": "Setup.exe",',
-  '    "silentArgs": ["/VERYSILENT", "/NORESTART"],',
+  '    "run": "Setup.exe",                       <- which file, if there are more',
+  '    "directInstall": true,                    <- installed by the app itself',
   '    "hidden": false',
   '  }',
+  '',
+  'INSTALLING DIRECTLY',
+  '',
+  'A program with "directInstall": true is not saved to the Downloads folder. The',
+  'app installs it, one program after another, and nobody has to press Next. The',
+  'switch "Install directly from the app" in the app writes the same line.',
+  '',
+  'A single loose file has no _app.json. The _category.json of its category names',
+  'it instead (for a file next to the categories, _library.json does):',
+  '',
+  '  "directInstall": ["Snappy Driver.exe"]',
+  '',
+  'The app knows how nearly every setup installs without asking. If one needs',
+  'switches of its own, write them into its _app.json, and they are used instead:',
+  '',
+  '  "silentArgs": ["/S", "/norestart"]',
   '',
   'This folder is never removed by the uninstaller — the library belongs to the',
   'technician, not to the app.',
@@ -240,9 +258,16 @@ const README_TEXT = [
   'مكتبة البرامج',
   '=============',
   '',
-  'كل ما يوضع في هذا المجلد يظهر داخل التطبيق ويصبح قابلاً للتثبيت. يمكن الإضافة',
-  'من داخل التطبيق (المكتبة ◂ إضافة برنامج) أو بنسخ المجلدات هنا مباشرة، والنتيجة',
-  'واحدة. أضف مجلد البرنامج داخل مجلد الفئة، ثم اضغط "إعادة فحص" في التطبيق.',
+  'كل ما يوضع في هذا المجلد يظهر داخل التطبيق: يُحفظ في مجلد التنزيلات، أو يثبّته',
+  'التطبيق بنفسه. يمكن الإضافة من داخل التطبيق (المكتبة ◂ إضافة برنامج) أو بنسخ',
+  'المجلدات هنا مباشرة، والنتيجة واحدة. أضف مجلد البرنامج داخل مجلد الفئة، ثم اضغط',
+  '"إعادة فحص" في التطبيق.',
+  '',
+  'التثبيت المباشر: فعّل "تثبيته مباشرة من التطبيق" للبرنامج داخل التطبيق، فيثبّته',
+  'التطبيق بنفسه، برنامجاً بعد آخر، دون أن يضغط أحد "التالي". وهذا ما يكتبه السطر',
+  'التالي في ملف _app.json أيضاً:',
+  '',
+  '  "directInstall": true',
   '',
 ].join('\r\n');
 
@@ -453,6 +478,9 @@ function createCategory({ id: wantedId, name, nameAr, icon, color } = {}) {
 // that a real progress bar is worth the streaming overhead.
 const STREAM_THRESHOLD = 32 * 1024 * 1024;
 const COPY_CHUNK = 4 * 1024 * 1024;
+// Only a guard against a folder without end. Big setups go a dozen levels deep,
+// and a file left behind is one the setup asks for half-way through.
+const MAX_COPY_DEPTH = 64;
 
 function cancelledError() {
   const err = new Error('Cancelled');
@@ -482,7 +510,7 @@ function planCopy(sources, rootName) {
       total += stat.size;
       return;
     }
-    if (!stat.isDirectory() || depth > 8) return;
+    if (!stat.isDirectory() || depth > MAX_COPY_DEPTH) return;
     let entries;
     try {
       entries = fs.readdirSync(absolute, { withFileTypes: true });
@@ -574,6 +602,55 @@ async function copyPlan(plan, destRoot, onProgress, token) {
   return copied;
 }
 
+/* ── Looking at what is about to be added ─────────────────────────── */
+
+/**
+ * What the Add form shows for the files and folders that were dropped or chosen:
+ * a name and a version read from the file name, the size, and in `by` who would
+ * install it if it were installed directly (setup/setupType.js) — null for what
+ * can only be downloaded.
+ */
+async function inspect(paths) {
+  const list = (Array.isArray(paths) ? paths : []).filter((target) => typeof target === 'string');
+  const items = await Promise.all(list.map(async (target) => {
+    try {
+      const stat = await fsp.stat(target);
+      const directory = stat.isDirectory();
+      const name = path.basename(target);
+      const ext = directory ? '' : path.extname(name);
+      const auto = cleanName(path.basename(name, ext));
+      const program = programIn(target);
+      const found = program && (await recogniseSetup(program));
+      return {
+        path: target,
+        name,
+        directory,
+        size: stat.isFile() ? stat.size : 0,
+        suggestedName: auto.name,
+        suggestedVersion: auto.version,
+        ext: ext.toLowerCase(),
+        by: found ? whoInstalls(found) : null,
+      };
+    } catch {
+      return null; // vanished between drop and inspect
+    }
+  }));
+  return items.filter(Boolean);
+}
+
+/**
+ * Who would install a program that is in the library already: 'itself', 'app',
+ * 'person' — or null when it can only be downloaded.
+ */
+async function whoInstallsApp(appId) {
+  const entry = getOfflineApp(appId);
+  if (!entry?.canInstall) return null;
+  const found = await recogniseSetup(entry.payload).catch(() => null);
+  if (!found) return null;
+  const written = !isScript(found) && entry.silentArgs?.length > 0;
+  return whoInstalls(found, { switches: written ? entry.silentArgs : null });
+}
+
 /* ── Adding an app ────────────────────────────────────────────────── */
 
 const IMAGE_EXT = new Set(['.png', '.ico', '.jpg', '.jpeg', '.webp', '.bmp']);
@@ -602,6 +679,8 @@ function copyIcon(iconPath, destDir) {
  *                                      placements recorded in _app.json
  * @param {string}  [input.desc]        Description; auto-generated when blank
  * @param {string}  [input.iconPath]    Image to use as the tile icon
+ * @param {boolean} [input.directInstall] Install it directly from the app instead
+ *                                      of saving it to Downloads
  * @param {function}[onProgress]        ({ stage, percent, message })
  * @param {object}  [token]             CancellationToken
  */
@@ -683,6 +762,7 @@ async function addApp(input = {}, onProgress, token) {
       categories: unique,
       icon: iconFile,
       run: single,
+      directInstall: input.directInstall === true,
       managed: true,
       addedAt: new Date().toISOString(),
     });
@@ -805,6 +885,83 @@ async function addApps(batch = {}, onProgress, token) {
   return { ok: added.length > 0, added, failed, count };
 }
 
+/* ── Direct install, switched on or off later ─────────────────────── */
+
+/** The details written in a file, {} without one, null when they are damaged. */
+function readDetails(file) {
+  if (!fs.existsSync(file)) return {};
+  try {
+    const value = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Says which programs install directly from the app (see offlineCatalog.js for
+ * where that is written). Only the one detail changes; everything else in those
+ * files stays as it is, and a file that cannot be read is never replaced.
+ *
+ * @returns {{ ok: boolean, changed: number, failed: { name: string, reason: string }[] }}
+ *          reason: gone | not-a-program | unreadable | read-only
+ */
+function setDirectInstall(appIds, on) {
+  const failed = [];
+  const looseFiles = new Map(); // details file → the entries it names
+  let changed = 0;
+
+  const attempt = (entries, write) => {
+    try {
+      const reason = write();
+      if (reason) failed.push(...entries.map((entry) => ({ name: entry.name, reason })));
+      else changed += entries.length;
+    } catch {
+      failed.push(...entries.map((entry) => ({ name: entry.name, reason: 'read-only' })));
+    }
+  };
+
+  for (const appId of Array.isArray(appIds) ? appIds : []) {
+    const entry = getOfflineApp(appId);
+    if (!entry) {
+      failed.push({ name: String(appId), reason: 'gone' });
+    } else if (!entry.canInstall) {
+      failed.push({ name: entry.name, reason: 'not-a-program' });
+    } else if (entry.folderApp) {
+      attempt([entry], () => {
+        const file = path.join(entry.dir, '_app.json');
+        // Details can also be in `app.json`, which `_app.json` takes over from.
+        const details = readDetails(fs.existsSync(file) ? file : path.join(entry.dir, 'app.json'));
+        if (!details) return 'unreadable';
+        writeJson(file, { ...details, directInstall: on === true });
+        return null;
+      });
+    } else {
+      const atRoot = path.resolve(entry.dir) === path.resolve(resolveRoot() || '');
+      const file = path.join(entry.dir, atRoot ? LIBRARY_MARKER : '_category.json');
+      looseFiles.set(file, [...(looseFiles.get(file) || []), entry]);
+    }
+  }
+
+  for (const [file, entries] of looseFiles) {
+    attempt(entries, () => {
+      const dir = path.dirname(file);
+      const details = readDetails(fs.existsSync(file) ? file : path.join(dir, 'category.json'));
+      if (!details) return 'unreadable';
+      const names = entries.map((entry) => path.basename(entry.payload));
+      const given = new Set(names.map((name) => name.toLowerCase()));
+      const others = (Array.isArray(details.directInstall) ? details.directInstall : []).filter(
+        (name) => typeof name === 'string' && !given.has(name.toLowerCase()) && fs.existsSync(path.join(dir, name)),
+      );
+      writeJson(file, { ...details, directInstall: on === true ? [...others, ...names] : others });
+      return null;
+    });
+  }
+
+  scanCatalog({ force: true });
+  return { ok: changed > 0 && failed.length === 0, changed, failed };
+}
+
 /* ── Exporting (the "download" side) ──────────────────────────────── */
 
 // Bookkeeping this app writes around an item. It was never uploaded, so it is
@@ -876,8 +1033,8 @@ function exportSources(entry) {
  * Copies an item OUT of the library and onto the machine, byte for byte and
  * name for name — no unpacking, no installer, no extra folder around it.
  *
- * That is the whole contract: whatever was put in comes back out unchanged,
- * and nothing is ever run. Reuses the planner and copier from `addApp`, so a 5 GB download gets the same
+ * That is the whole contract: whatever was put in comes back out unchanged.
+ * Reuses the planner and copier from `addApp`, so a 5 GB download gets the same
  * real progress bar and the same cancellation as a 5 GB upload.
  */
 async function exportApp(appId, destRoot, onProgress, token) {
@@ -928,6 +1085,39 @@ async function exportApp(appId, destRoot, onProgress, token) {
     throw err;
   } finally {
     claim.release();
+  }
+}
+
+/**
+ * Copies what a setup needs into a folder of its own, from where it is run.
+ *
+ * The same files a download hands over, but laid out as they are in the library
+ * and always complete: a setup looks for its data beside itself.
+ *
+ * @returns {{ file: string, dir: string, bytes: number }} `file` is what to run.
+ * Fails with code MISSING (not in the library any more), REMOVED (the antivirus
+ * took it away again) or CANCELLED — and then leaves nothing behind.
+ */
+async function copyForSetup(appId, destDir, onProgress, token) {
+  const problem = (code, message) => Object.assign(new Error(message), { code });
+
+  const entry = getOfflineApp(appId);
+  if (!entry || !fs.existsSync(entry.payload)) {
+    throw problem('MISSING', 'The files are missing from the software folder.');
+  }
+
+  const plan = planCopy(exportSources(entry).sources);
+  const file = path.join(destDir, entry.folderApp ? path.relative(entry.dir, entry.payload) : path.basename(entry.payload));
+
+  try {
+    await fsp.mkdir(destDir, { recursive: true });
+    await copyPlan(plan, destDir, onProgress, token);
+    token?.throwIfCancelled?.();
+    if (!fs.existsSync(file)) throw problem('REMOVED', 'Removed by Windows Security after copying.');
+    return { file, dir: destDir, bytes: plan.total };
+  } catch (err) {
+    await fsp.rm(destDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+    throw err;
   }
 }
 
@@ -1043,7 +1233,11 @@ module.exports = {
   createCategory,
   addApp,
   addApps,
+  setDirectInstall,
+  whoInstallsApp,
+  inspect,
   exportApp,
+  copyForSetup,
   removeApp,
   safeFolderName,
   watchLibrary,

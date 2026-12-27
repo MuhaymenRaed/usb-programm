@@ -2,23 +2,24 @@ import React, { memo, useCallback } from 'react';
 import AppIcon from './AppIcon.jsx';
 import { useLang } from '../context/LangContext.jsx';
 import { useIsSelected, useSelection } from '../context/SelectionContext.jsx';
-import { useDownloads, useDownloadStatus, ACTIVE_STAGES } from '../context/DownloadsContext.jsx';
-import { downloadStatus, formatSize } from '../lib/stageLabels.js';
+import { useProgram } from '../hooks/useProgram.js';
+import { formatSize } from '../lib/stageLabels.js';
 import { describeApp } from '../lib/describe.js';
 
 /**
  * One program — the core unit of the whole UI.
  *
  * It is always the same five parts: a check mark, the icon on its plate, the
- * text, two buttons and (while it downloads) a progress line. Whether that
+ * text, two buttons and (while something is under way) a progress line. Whether that
  * becomes an icon, a medallion, a honeycomb cell, a card or a row is decided in
  * CSS alone, from `data-shape` and `data-size` on the shelf around it. Nothing
  * is mounted or unmounted when the view changes, which is what lets programs
  * glide from one arrangement into the next.
  *
  * Clicking anywhere toggles selection, which is what makes picking fifteen
- * programs quick; the two buttons stop propagation so they stay precise. Once a
- * program is saved, its download button turns into "open file location".
+ * programs quick; the two buttons stop propagation so they stay precise. What
+ * the main one does follows the program: it installs or downloads it, stops
+ * that, and in the end shows where the file is (lib/programState.js).
  *
  * Every piece of live state comes from a keyed store, so this component only
  * re-renders when *its* program changes.
@@ -26,27 +27,18 @@ import { describeApp } from '../lib/describe.js';
 function AppItem({ app, onInfo }) {
   const { lang } = useLang();
   const { toggle } = useSelection();
-  const { download, cancel, reveal } = useDownloads();
-
   const selected = useIsSelected(app.id);
-  const status = useDownloadStatus(app.id);
-
-  const stage = status?.stage;
-  const busy = stage ? ACTIVE_STAGES.has(stage) : false;
-  const done = stage === 'done';
-  const failed = stage === 'error';
+  const { state, percent, text, action, run } = useProgram(app);
   const ar = lang === 'ar';
 
   const name = ar && app.nameAr ? app.nameAr : app.name;
 
   const handleToggle = useCallback(() => toggle(app.id), [toggle, app.id]);
 
-  const handleAction = useCallback((event) => {
+  const handleAction = (event) => {
     event.stopPropagation();
-    if (busy) cancel(app.id);
-    else if (done) reveal(app.id);
-    else download([{ appId: app.id, appName: app.name }]);
-  }, [busy, done, cancel, reveal, download, app.id, app.name]);
+    run();
+  };
 
   const handleInfo = useCallback((event) => {
     event.stopPropagation();
@@ -68,24 +60,18 @@ function AppItem({ app, onInfo }) {
     app.kind === 'copy' ? (ar ? 'ملفات' : 'Files') : null,
   ].filter(Boolean).join(' · ');
 
-  // The small line doubles as the status line during and after a download.
-  const meta = busy || failed || done ? downloadStatus(status, lang) : facts;
-
-  const action = busy ? { icon: 'ti-x', label: ar ? 'إلغاء' : 'Cancel' }
-    : done ? { icon: 'ti-folder-open', label: ar ? 'فتح موقع الملف' : 'Open file location' }
-    : failed ? { icon: 'ti-refresh', label: ar ? 'إعادة المحاولة' : 'Try again' }
-    : { icon: 'ti-download', label: ar ? 'تنزيل' : 'Download' };
+  const direct = app.directInstall && (ar ? 'يُثبَّت مباشرة من التطبيق' : 'Installs directly from the app');
 
   return (
     <div
       className={`app-item${selected ? ' is-selected' : ''}`}
-      data-state={busy ? 'busy' : done ? 'done' : failed ? 'error' : 'idle'}
+      data-state={state}
       role="checkbox"
       aria-checked={selected}
       aria-label={name}
       // Small icons show only the name, and long names are cut short: the
       // tooltip always has the whole story, as it does in Explorer.
-      title={[name, facts, describeApp(app, lang)].filter(Boolean).join('\n')}
+      title={[name, facts, direct, describeApp(app, lang)].filter(Boolean).join('\n')}
       tabIndex={0}
       onClick={handleToggle}
       onKeyDown={handleKeyDown}
@@ -96,8 +82,8 @@ function AppItem({ app, onInfo }) {
 
       <span className="app-item__plate">
         <AppIcon appId={app.id} name={app.name} offline={app.offline} icon={app.icon} color={app.iconColor} size="fit" />
-        {busy && (
-          <span className="app-item__progress" style={{ '--p': status.percent ?? 0 }} aria-hidden="true" />
+        {state === 'busy' && (
+          <span className="app-item__progress" style={{ '--p': percent }} aria-hidden="true" />
         )}
       </span>
 
@@ -114,7 +100,11 @@ function AppItem({ app, onInfo }) {
             </span>
           )}
         </span>
-        <bdi className="app-item__meta bidi">{meta}</bdi>
+        {/* The small line doubles as the status line. */}
+        <bdi className="app-item__meta bidi">
+          {direct && state === 'idle' && <i className="ti ti-bolt app-item__direct" aria-hidden="true" />}
+          {state === 'idle' ? facts : text}
+        </bdi>
       </span>
 
       <span className="app-item__actions">

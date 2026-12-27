@@ -31,11 +31,11 @@ export function hasUpdateNews(state) {
  */
 export default function UpdateCard() {
   const { lang } = useLang();
-  const { state, busy, download, cancel, install, later } = useUpdates();
+  const { state, download, cancel, install, later } = useUpdates();
   if (!state) return null;
 
   const ar = lang === 'ar';
-  const { status, percent } = state;
+  const { status, percent, busy } = state;
   const done = Boolean(state.updatedFrom);
   const kind = done ? 'updated' : status;
 

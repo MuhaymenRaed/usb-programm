@@ -17,8 +17,10 @@ import { clearIconCache } from '../lib/iconLoader.js';
  *   allCategories: every shelf including empty ones — for the Add form
  *   apps:          Map<id, App>
  *   App:           { id, name, nameAr, desc, descAr, version, icon, iconColor,
- *                    kind, size, categoryId, categoryName, categoryIds,
- *                    categoryNames, managed, removable }
+ *                    kind, group, canInstall, directInstall, size, categoryId,
+ *                    categoryName, categoryIds, categoryNames, managed, removable }
+ *   group:         'program' or 'files' (a folder or an archive)
+ *   directInstall: the app installs it, instead of saving it to Downloads
  */
 
 const CatalogContext = createContext(null);
@@ -119,6 +121,9 @@ export function CatalogProvider({ children }) {
           iconColor: null,
           offline: true,
           kind: entry.kind,
+          group: entry.group === 'program' ? 'program' : 'files',
+          canInstall: entry.canInstall === true,
+          directInstall: entry.directInstall === true,
           size: entry.size || 0,
           managed: entry.managed === true,
           removable: entry.removable === true,
@@ -150,6 +155,16 @@ export function CatalogProvider({ children }) {
       skipped: raw.skipped || [],
       hasLibrary: categories.length > 0,
       rescan: () => load(true),
+      /**
+       * Has the app install these programs itself, or saves them to Downloads
+       * again. Resolves with { ok, changed, failed: [{ name, reason }] } once the
+       * list says so too.
+       */
+      setDirectInstall: async (ids, on) => {
+        const result = await window.serviceFlash?.library?.setDirectInstall?.(ids, on);
+        await load(false); // main has just read the folder again; icons are the same
+        return result;
+      },
       getApp: (id) => apps.get(id) || null,
       getCategory: (id) => categories.find((category) => category.id === id) || null,
     };

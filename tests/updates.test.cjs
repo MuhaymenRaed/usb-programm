@@ -349,6 +349,40 @@ describe('installing', () => {
     assert.deepEqual(saved, [], 'and nobody is told that it is about to happen');
   });
 
+  test('says what it has to wait for, for as long as that is so', async () => {
+    const updates = await ready();
+    busy = 'installs';
+    await updates.install();
+    assert.equal(updates.state.busy, 'installs');
+    await pass(MINUTE);
+    assert.equal(updates.state.busy, 'installs', 'still going on');
+
+    busy = 'downloads';
+    await pass(1000);
+    assert.equal(updates.state.busy, 'downloads', 'one is over, another is not');
+
+    busy = null;
+    await pass(1000);
+    assert.equal(updates.state.busy, null);
+    assert.equal(updates.state.status, 'ready', 'and it is still there to be installed');
+    assert.equal(engine.installs.length, 0, 'though never by itself');
+
+    updates.busy = () => assert.fail('nobody has to ask any more');
+    await pass(MINUTE);
+  });
+
+  test('pressed again as soon as nothing is in the way', async () => {
+    const updates = await ready();
+    busy = 'installs';
+    await updates.install();
+    busy = null;
+    assert.deepEqual(await updates.install(), { ok: true });
+    assert.equal(updates.state.busy, null, 'the old reason does not go along');
+    assert.equal(updates.state.status, 'installing');
+    await pass(MINUTE);
+    assert.equal(updates.state.status, 'installing', 'and nothing changes that');
+  });
+
   test('a copy started at the last moment still comes first', async () => {
     const updates = await ready();
     updates.beforeInstall = async () => { busy = 'downloads'; };

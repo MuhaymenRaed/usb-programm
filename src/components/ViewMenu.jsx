@@ -2,6 +2,7 @@ import React, { useId, useRef } from 'react';
 import { useLang } from '../context/LangContext.jsx';
 import { VIEW_SHAPES, VIEW_SIZES } from '../context/SettingsContext.jsx';
 import { useView } from '../hooks/useView.js';
+import { moveWithArrows } from '../lib/arrowKeys.js';
 
 const SHAPES = {
   icons: { icon: 'ti-layout-grid', en: 'Icons', ar: 'أيقونات' },
@@ -16,20 +17,6 @@ const SIZES = {
   medium: { en: 'Medium', ar: 'متوسطة' },
   large: { en: 'Large', ar: 'كبيرة' },
 };
-
-/** Arrow keys move inside a group of options, as in any set of radio buttons. */
-function handleArrows(event) {
-  const forward = event.key === 'ArrowRight' || event.key === 'ArrowDown';
-  const back = event.key === 'ArrowLeft' || event.key === 'ArrowUp';
-  if (!forward && !back) return;
-  event.preventDefault();
-  const options = [...event.currentTarget.querySelectorAll('[role="radio"]')];
-  const rtl = document.documentElement.dir === 'rtl' && event.key.match(/Left|Right/);
-  const step = forward === !rtl ? 1 : -1;
-  const next = options[(options.indexOf(document.activeElement) + step + options.length) % options.length];
-  next.focus();
-  next.click();
-}
 
 /**
  * "View" — how programs are drawn and how large, the way Explorer's own View
@@ -66,7 +53,7 @@ export default function ViewMenu() {
 
       <div id={id} popover="auto" className="viewmenu" style={{ positionAnchor: `--${id}` }}>
         <p className="viewmenu__label" id={`${id}-shape`}>{ar ? 'الشكل' : 'Shape'}</p>
-        <div className="viewmenu__shapes" role="radiogroup" aria-labelledby={`${id}-shape`} onKeyDown={handleArrows}>
+        <div className="viewmenu__shapes" role="radiogroup" aria-labelledby={`${id}-shape`} onKeyDown={moveWithArrows}>
           {VIEW_SHAPES.map((key) => (
             <button
               key={key}
@@ -88,7 +75,7 @@ export default function ViewMenu() {
           className="seg seg--three"
           role="radiogroup"
           aria-labelledby={`${id}-size`}
-          onKeyDown={handleArrows}
+          onKeyDown={moveWithArrows}
         >
           <span className="seg__pill" style={{ '--i': VIEW_SIZES.indexOf(size) }} aria-hidden="true" />
           {VIEW_SIZES.map((key) => (

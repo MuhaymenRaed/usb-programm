@@ -1,9 +1,11 @@
 import React, { useRef, useEffect } from 'react';
 import { useLang } from '../context/LangContext.jsx';
 import { useCatalog } from '../context/CatalogContext.jsx';
-import { useAllDownloads, ACTIVE_STAGES } from '../context/DownloadsContext.jsx';
+import { useAllDownloads } from '../context/DownloadsContext.jsx';
+import { ACTIVE_STAGES } from '../lib/stageLabels.js';
 import WindowControls, { hasWindowControls } from './WindowControls.jsx';
 import ViewMenu from './ViewMenu.jsx';
+import InstallPill from './InstallPill.jsx';
 
 const STATIC_TITLES = {
   explore: { en: 'All software', ar: 'كل البرامج' },
@@ -14,7 +16,7 @@ const STATIC_TITLES = {
 };
 
 const STATIC_SUBS = {
-  explore: { en: 'Pick as many as you like, then download them together', ar: 'حدّد ما تشاء، ثم نزّلها دفعة واحدة' },
+  explore: { en: 'Pick programs, then install or download them', ar: 'حدّد ما تشاء، ثم ثبّتها أو نزّلها دفعة واحدة' },
   library: { en: 'Add software to this drive and file it into categories', ar: 'أضف البرامج إلى الفلاش ونظّمها في فئات' },
   sysinfo: { en: 'Hardware and operating system of this PC', ar: 'عتاد هذا الحاسوب ونظام تشغيله' },
   settings: { en: 'How the app looks and behaves', ar: 'مظهر التطبيق وسلوكه' },
@@ -103,6 +105,8 @@ export default function TopBar({ activeTab, searchQuery, setSearchQuery, isSearc
       )}
 
       {searchable && <ViewMenu />}
+
+      <InstallPill />
 
       <button
         type="button"

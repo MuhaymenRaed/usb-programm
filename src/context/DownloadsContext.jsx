@@ -3,6 +3,7 @@ import React, {
 } from 'react';
 import { createKeyedStore, useStoreKey, useStoreVersion } from '../lib/keyedStore.js';
 import { appsCount } from '../lib/count.js';
+import { ACTIVE_STAGES } from '../lib/stageLabels.js';
 import { useSettings } from './SettingsContext.jsx';
 import { useLang } from './LangContext.jsx';
 
@@ -15,8 +16,6 @@ import { useLang } from './LangContext.jsx';
  */
 
 const DownloadsContext = createContext(null);
-
-export const ACTIVE_STAGES = new Set(['queued', 'preparing', 'copying']);
 
 const isActive = (item) => ACTIVE_STAGES.has(item.stage);
 

@@ -5,6 +5,7 @@ const {
   ipcMain,
   nativeImage,
   net,
+  powerSaveBlocker,
   screen,
   shell,
   Notification,
@@ -69,6 +70,9 @@ if (app.isPackaged) {
 
 const { CancellationToken } = require("./services/cancellationToken");
 const { Downloads } = require("./services/downloads");
+const { Installs, clearLeftovers } = require("./services/installs");
+const { recogniseSetup } = require("./services/setup/setupType");
+const { createSetupHosts } = require("./setupHosts");
 const {
   APP_ID,
   DEV_APP_ID,
@@ -78,15 +82,11 @@ const {
   repairShortcuts,
 } = require("./services/shellIdentity");
 const { getSystemInfo } = require("./services/systemInfo");
-const {
-  scanCatalog,
-  getOfflineApp,
-  cleanName,
-} = require("./services/offlineCatalog");
+const { scanCatalog, getOfflineApp } = require("./services/offlineCatalog");
 const { getFileIconDataUrl } = require("./services/fileIcons");
 const library = require("./services/library");
 const { Updates, readFeed } = require("./services/updates");
-const { createUpdateLog } = require("./services/updateLog");
+const { createLog } = require("./services/logFile");
 const { isInstalledCopy } = require("./services/installedCopy");
 const updateConfig = require("./updateConfig");
 
@@ -277,10 +277,11 @@ function createWindow() {
     clearTimeout(saveTimer);
     rememberWindowState(mainWindow);
     // Quitting mid-copy would leave half a setup file in Downloads that looks
-    // like a whole one. Ask, then stop cleanly.
-    if (downloads.active > 0) {
+    // like a whole one, or a list of programs only half installed. Ask, then
+    // stop cleanly.
+    if (downloads.active > 0 || installs.unfinished) {
       event.preventDefault();
-      confirmQuitWhileDownloading(mainWindow);
+      confirmQuit(mainWindow);
     }
   });
 
@@ -351,9 +352,32 @@ function createWindow() {
 const interfaceLanguage = (win) =>
   win.webContents.executeJavaScript("document.documentElement.lang").catch(() => "en");
 
+/** What closing the app would cut short right now, and what becomes of it. */
+function unfinishedWork(ar) {
+  const cancelled = ar
+    ? "إغلاق البرنامج الآن يلغي التنزيلات التي لم تكتمل."
+    : "Closing now cancels the downloads that have not finished.";
+  const leftOut = ar
+    ? "ما يُثبَّت الآن لن يتوقف، أما البرامج التي بعده فلن تُثبَّت."
+    : "What is being installed right now is not interrupted, but the programs after it will not be installed.";
+
+  if (!installs.unfinished) {
+    return {
+      message: ar ? "ما زال التنزيل جارياً" : "Downloads are still running",
+      detail: cancelled,
+      buttons: ar ? ["متابعة التنزيل", "إغلاق وإلغاء"] : ["Keep downloading", "Close and cancel"],
+    };
+  }
+  return {
+    message: ar ? "ما زال تثبيت البرامج جارياً" : "Programs are still being installed",
+    detail: downloads.active > 0 ? `${leftOut}\n${cancelled}` : leftOut,
+    buttons: ar ? ["متابعة التثبيت", "إغلاق على أي حال"] : ["Keep installing", "Close anyway"],
+  };
+}
+
 let askingToQuit = false;
 
-async function confirmQuitWhileDownloading(win) {
+async function confirmQuit(win) {
   if (askingToQuit) return;
   askingToQuit = true;
   try {
@@ -361,18 +385,15 @@ async function confirmQuitWhileDownloading(win) {
     const { response } = await dialog.showMessageBox(win, {
       type: "warning",
       title: PRODUCT_NAME,
-      message: ar ? "ما زال التنزيل جارياً" : "Downloads are still running",
-      detail: ar
-        ? "إغلاق البرنامج الآن يلغي التنزيلات التي لم تكتمل."
-        : "Closing now cancels the downloads that have not finished.",
-      buttons: ar ? ["متابعة التنزيل", "إغلاق وإلغاء"] : ["Keep downloading", "Close and cancel"],
+      ...unfinishedWork(ar),
       defaultId: 0,
       cancelId: 0,
       noLink: true,
     });
     if (response !== 1) return;
     downloads.cancelAll();
-    await downloads.idle();
+    installs.stopAll();
+    await Promise.all([downloads.idle(), installs.idle()]);
     if (!win.isDestroyed()) win.destroy();
   } finally {
     askingToQuit = false;
@@ -386,7 +407,7 @@ const sendToWindow = (channel, payload) => {
 };
 
 // Single instance: a second launch focuses the existing window instead of
-// starting a rival copy that would fight over the install queue.
+// starting a rival copy that would fight over the library and the queues.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -444,6 +465,8 @@ app.whenReady().then(() => {
   });
 
   startUpdates();
+  // Copies of setups that were still running when the app was last closed.
+  setTimeout(() => clearLeftovers(SETUP_FOLDER), 15000);
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -462,6 +485,37 @@ app.on("before-quit", (event) => {
   }
   library.stopWatching();
 });
+
+/* ── Calls only our own page may make ─────────────────────────────── */
+
+/**
+ * These can close the app or have programs installed, so only our own page may
+ * ask — not a frame that found its way into it, nor a page the window was sent
+ * to. And not even our page says what is run: an update is what the updater has
+ * verified, and a program is named by its place in the library, where the admin
+ * has to have marked it (services/installs.js).
+ */
+function isOurPage(url) {
+  if (isDev) return url.startsWith(DEV_URL);
+  try {
+    // As paths, not as text: the same file can be spelled differently in a URL.
+    return path.normalize(fileURLToPath(url)).toLowerCase() === path.normalize(INDEX_FILE).toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+function handleFromPage(channel, run) {
+  ipcMain.handle(channel, async (event, ...args) => {
+    const frame = event.senderFrame;
+    const isMain = Boolean(frame) && frame === mainWindow?.webContents.mainFrame;
+    if (!isMain || !isOurPage(frame.url)) {
+      console.warn(`[${channel}] refused: not from our page`);
+      return null;
+    }
+    return run(...args);
+  });
+}
 
 /* ── Downloads ────────────────────────────────────────────────────── */
 
@@ -498,6 +552,69 @@ ipcMain.handle("downloads:reveal", async (_event, appId) => {
   return { ok: true };
 });
 
+/* ── Direct installs ──────────────────────────────────────────────── */
+
+const LOG_FOLDER = path.join(app.getPath("userData"), "logs");
+
+/**
+ * Where setups are copied to before they run. In its long form: %TEMP% can be
+ * spelled C:\Users\SAJJAD~1\…, and Windows reports running programs the long way.
+ */
+const SETUP_FOLDER = (() => {
+  const folder = path.join(app.getPath("temp"), "sajad-tech-setup");
+  try {
+    fs.mkdirSync(folder, { recursive: true });
+    return fs.realpathSync.native(folder);
+  } catch {
+    return folder;
+  }
+})();
+
+let awakeId = null;
+const installLog = createLog(LOG_FOLDER, "installs");
+
+const installs = new Installs({
+  find: getOfflineApp,
+  copy: library.copyForSetup,
+  recognise: recogniseSetup,
+  hosts: createSetupHosts(),
+  folder: SETUP_FOLDER,
+  emit: (event, data) => {
+    if (event === "state") showOnTaskbar(data);
+    sendToWindow(`installs:${event}`, data);
+  },
+  awake: (on) => {
+    if (on) awakeId = powerSaveBlocker.start("prevent-app-suspension");
+    else powerSaveBlocker.stop(awakeId);
+  },
+  log: (text) => installLog.info(text),
+});
+
+let calledForHelp = false;
+
+/** For whoever works in another window meanwhile: how far it is, on the taskbar. */
+function showOnTaskbar({ active, items }) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const needsSomebody = items.some(({ stage }) => stage === "attention");
+  const over = items.filter((item) => item.over).length;
+  mainWindow.setProgressBar(active ? Math.max(0.02, over / items.length) : -1, { mode: needsSomebody ? "paused" : "normal" });
+
+  if (needsSomebody && !calledForHelp && !mainWindow.isFocused()) {
+    mainWindow.flashFrame(true);
+    mainWindow.once("focus", () => mainWindow?.flashFrame(false));
+  }
+  calledForHelp = needsSomebody;
+}
+
+handleFromPage("installs:get", () => installs.state());
+handleFromPage("installs:start", (ids) => installs.start(ids));
+handleFromPage("installs:retry", (ids, options) => installs.retry(ids, { byHand: options?.byHand === true }));
+handleFromPage("installs:skip", (id) => installs.skip(id));
+handleFromPage("installs:stop", () => installs.stopAll());
+handleFromPage("installs:release", (id) => installs.release(id));
+handleFromPage("installs:show", (id) => installs.show(id));
+handleFromPage("installs:clear", () => installs.clear());
+
 /* ── IPC: catalog ─────────────────────────────────────────────────── */
 
 /** Strips absolute paths — the renderer never needs them. */
@@ -509,6 +626,9 @@ const toClientApp = (entry) => ({
   descAr: entry.descAr,
   version: entry.version,
   kind: entry.kind,
+  group: entry.group,
+  canInstall: entry.canInstall,
+  directInstall: entry.directInstall,
   size: entry.size,
   categoryId: entry.categoryId,
   categoryIds: entry.categoryIds,
@@ -689,30 +809,7 @@ ipcMain.handle("library:pick-icon", async () => {
  * Returns a preview of what the user just dropped or picked, so the form can
  * pre-fill the name and show the size without the renderer touching the disk.
  */
-ipcMain.handle("library:inspect", async (_event, paths = []) => {
-  const list = (Array.isArray(paths) ? paths : []).filter((p) => typeof p === "string");
-  const items = [];
-
-  for (const target of list) {
-    try {
-      const stat = fs.statSync(target);
-      const base = path.basename(target);
-      const auto = cleanName(stat.isDirectory() ? base : path.basename(base, path.extname(base)));
-      items.push({
-        path: target,
-        name: base,
-        directory: stat.isDirectory(),
-        size: stat.isFile() ? stat.size : 0,
-        suggestedName: auto.name,
-        suggestedVersion: auto.version,
-        ext: stat.isDirectory() ? "" : path.extname(base).toLowerCase(),
-      });
-    } catch {
-      /* vanished between drop and inspect — skip it */
-    }
-  }
-  return items;
-});
+ipcMain.handle("library:inspect", async (_event, paths) => library.inspect(paths));
 
 let addToken = null;
 
@@ -788,6 +885,14 @@ ipcMain.handle("library:create-category", async (_event, meta = {}) => {
   return result;
 });
 
+/** Has the app install these programs itself, or saves them to Downloads again. */
+handleFromPage("library:set-direct-install", async (ids, on) => {
+  // Nothing has to be told: the page asks for the list again when this is done,
+  // and only it can change this.
+  return library.withoutWatching(() => library.setDirectInstall(ids, on === true));
+});
+handleFromPage("library:who-installs", (id) => library.whoInstallsApp(id));
+
 ipcMain.handle("library:remove-app", async (_event, appId) => {
   const result = await library.withoutWatching(() => library.removeApp(appId));
   if (result.ok) sendToWindow("catalog:changed");
@@ -803,9 +908,13 @@ const updates = new Updates({
   config: updateConfig,
   load: () => require("electron-updater"),
   emit: (state) => sendToWindow("updates:state", state),
-  log: createUpdateLog(path.join(app.getPath("userData"), "logs")),
+  log: createLog(LOG_FOLDER, "updates"),
   file: path.join(app.getPath("userData"), "updates.json"),
-  busy: () => (downloads.active > 0 ? "downloads" : addToken ? "library" : null),
+  busy: () => {
+    if (installs.unfinished) return "installs";
+    if (downloads.active > 0) return "downloads";
+    return addToken ? "library" : null;
+  },
   isOnline: () => net.isOnline(),
   beforeInstall: prepareToUpdate,
   cacheDir: updateFeed?.updaterCacheDirName && process.env.LOCALAPPDATA
@@ -824,6 +933,8 @@ async function startUpdates() {
 
 /** Saves what is only in memory, and says that the app will come back. */
 async function prepareToUpdate({ version }) {
+  // The helper is this program too, and the setup cannot replace what is running.
+  await installs.letGo();
   if (!mainWindow || mainWindow.isDestroyed()) return;
   rememberWindowState(mainWindow);
   mainWindow.webContents.session.flushStorageData();
@@ -836,34 +947,6 @@ async function prepareToUpdate({ version }) {
     silent: true,
     ...(APP_ICON_PATH ? { icon: APP_ICON_PATH } : {}),
   }).show();
-}
-
-/**
- * These can close the app and start a setup, so only our own page may ask — not
- * a frame that found its way into it, nor a page the window was sent to. None
- * of them takes anything from the caller: what is downloaded and what is run is
- * never up to the page.
- */
-function isOurPage(url) {
-  if (isDev) return url.startsWith(DEV_URL);
-  try {
-    // As paths, not as text: the same file can be spelled differently in a URL.
-    return path.normalize(fileURLToPath(url)).toLowerCase() === path.normalize(INDEX_FILE).toLowerCase();
-  } catch {
-    return false;
-  }
-}
-
-function handleFromPage(channel, run) {
-  ipcMain.handle(channel, async (event) => {
-    const frame = event.senderFrame;
-    const isMain = Boolean(frame) && frame === mainWindow?.webContents.mainFrame;
-    if (!isMain || !isOurPage(frame.url)) {
-      console.warn(`[${channel}] refused: not from our page`);
-      return null;
-    }
-    return run();
-  });
 }
 
 handleFromPage("updates:get", () => updates.state);
@@ -906,7 +989,7 @@ ipcMain.handle("window:close", () => {
 
 ipcMain.handle("window:is-maximized", () => Boolean(mainWindow?.isMaximized()));
 
-/** Shows a native OS notification (used when downloads finish). */
+/** Shows a native OS notification (used when downloads and installs finish). */
 ipcMain.handle("app:notify", async (_event, { title, body } = {}) => {
   if (!Notification.isSupported())
     return { ok: false, error: "Notifications not supported" };

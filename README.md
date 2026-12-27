@@ -1,8 +1,10 @@
 # Sajad Tech — سجاد تيك
 
 Offline-first software manager for PC technicians. Ships on a USB stick: the
-technician plugs it into a machine with no working internet, picks what is
-needed from a full library of software, and gets it in the Downloads folder.
+technician plugs it into a machine with no working internet and picks what is
+needed from a full library of software. The app installs it, one program after
+another with nobody pressing *Next*, or saves it to the Downloads folder —
+whichever the admin chose for that program.
 
 The one thing that ever goes online is the app's own update check, and only
 when there is a connection: new versions are published as GitHub releases and
@@ -43,9 +45,10 @@ only decides how it is described, never whether it is admitted:
 | `.rar .zip .7z .iso .tar .gz .cab` | `reveal` — an archive |
 | *everything else* | `copy` — the file **is** the item |
 
-Every one of them has the same single action, **download**, so a WinRAR set, a
-`.gho` image, a licence key `.txt` or a folder of documents are all first-class
-library items.
+Every one of them can be **downloaded**, so a WinRAR set, a `.gho` image, a
+licence key `.txt` or a folder of documents are all first-class library items.
+The first two kinds can also be **installed directly from the app**, if the admin
+says so.
 
 The one thing that is *not* listed is a genuinely empty folder, and even that is
 reported in the dashboard rather than dropped in silence. Three separate limits
@@ -80,6 +83,33 @@ The scanner's placement pass pushes the *same* app object onto each category, so
 a three-category app is still one copy on disk, one id, one icon extraction, and
 one row of download state shared by all three appearances.
 
+### Downloaded, or installed by the app
+
+The admin decides it for every program: with the switch *Install directly from
+the app* when it is added, on the program's own page later, or for many at once
+under Library → *Direct install*. On disk it is one line:
+
+```jsonc
+// A program in a folder of its own says so in its _app.json
+"directInstall": true
+
+// A loose file has no _app.json, so the _category.json of its category names it
+// (_library.json does, for a file that lies next to the categories)
+"directInstall": ["Google Chrome.exe"]
+```
+
+Without that line a program is saved to Downloads, which is what every library
+from before 2.4.0 does. The app finds out by itself how a setup installs without
+asking; `"silentArgs": ["/S"]` in `_app.json` is for one that needs switches of
+its own, and wins over whatever the app would have used.
+
+### Programs, or folders and archives
+
+*All software* and every category have the same bar: *All*, *Programs*, *Folders &
+archives*, each with a button that selects everything it shows. A folder counts
+as a program when its setup lies right on top, or when it is installed directly
+(`groupOfFolder` in `offlineCatalog.js`); a portable tool in a folder is a folder.
+
 ### Icons and descriptions
 
 - An icon the admin chose wins; otherwise the icon embedded in the installer is
@@ -106,19 +136,34 @@ one row of download state shared by all three appearances.
 
 ```
 electron/
+├─ index.js                    # where the .exe starts: the app, or the setup helper
 ├─ main.js                     # window, IPC
 ├─ preload.js                  # contextBridge → window.serviceFlash
+├─ setupHelper.js              # the helper with administrator rights, no window
+├─ setupHosts.js               # starts the two processes setups run from
 ├─ libraryPaths.js             # where software/ may live (reader + writer agree)
 ├─ updateConfig.js             # how often to look for updates, "Later", stalls
 └─ services/
    ├─ updates.js               # the app's own updates: look, download, install
    ├─ installedCopy.js         # installed by setup, or a copied folder?
-   ├─ updateLog.js             # logs/updates.log, nothing personal in it
+   ├─ logFile.js               # logs/updates.log, installs.log, nothing personal
+   ├─ programFile.js           # reads .exe headers without running anything
    ├─ exeIcon.js               # reads sharp icons straight out of .exe files
    ├─ offlineCatalog.js        # READS software/ → categories + apps
    ├─ library.js               # WRITES software/: provision, add, remove, watch
    ├─ fileIcons.js             # extracts real program icons, caches to disk
    ├─ downloads.js             # selection → Downloads folder, progress, cancel
+   ├─ installs.js              # direct installs: the list, and whose turn it is
+   ├─ setup/                   # one setup, from its first process to its last
+   │  ├─ setupType.js          #   which tool made it, and its switch for "ask nothing"
+   │  ├─ host.js               #   runs setups in a process of its own
+   │  ├─ hostClient.js         #   …and the app's end of the line to it
+   │  ├─ elevate.js · pipe.js  #   administrator rights, and the line to the helper
+   │  ├─ runner.js             #   starts a setup and knows when it is really over
+   │  ├─ watcher.js · .ps1     #   sees processes and windows, presses buttons
+   │  ├─ processTree.js        #   which processes belong to a setup
+   │  ├─ wizard.js             #   what a person would press on a page
+   │  └─ exitCodes.js          #   what the number at the end means
    ├─ jobQueue.js              # concurrency limit
    ├─ shellIdentity.js         # taskbar icon: one shortcut per app id
    ├─ cancellationToken.js
@@ -130,6 +175,7 @@ src/
 ├─ context/
 │  ├─ CatalogContext.jsx       # the scan → categories/apps, live on folder change
 │  ├─ DownloadsContext.jsx     # ONE ipc listener → keyed store of download state
+│  ├─ InstallsContext.jsx      # the list of direct installs, as the main process sends it
 │  ├─ UpdatesContext.jsx       # the updater's state, as the main process sends it
 │  ├─ SelectionContext.jsx     # multi-select across every category
 │  ├─ ThemeContext / LangContext / SettingsContext
@@ -142,16 +188,22 @@ src/
 │  ├─ Backdrop.jsx             # the living background (lib/silk.js draws it)
 │  ├─ UpdateCard.jsx           # the update card at the foot of the sidebar
 │  ├─ SectionHeader.jsx        # tri-state select-all for a whole category
-│  ├─ SelectionBar.jsx         # "N selected · Download all"
-│  ├─ AppDetail.jsx            # description drawer + remove
+│  ├─ TypeBar.jsx              # All · Programs · Folders & archives, and select them
+│  ├─ SelectionBar.jsx         # "N selected", one button: install, download or both
+│  ├─ AppDetail.jsx            # description drawer + direct install switch + remove
 │  ├─ DownloadsPanel.jsx       # draggable list of downloads
+│  ├─ InstallModal.jsx         # the install window: the ring and the list
+│  ├─ InstallPill.jsx          # the same in the header, while it is in the background
+│  ├─ DirectInstalls.jsx       # Library → Direct install: decide for many at once
 │  └─ tabs/ ExploreTab · CategoryTab · LibraryTab · SystemInfoTab · SettingsTab · AboutTab
-├─ hooks/ useInfiniteList · useView · useMediaQuery
-├─ styles/ global.css · views.css (the five shapes) · updates.css
+├─ hooks/ useInfiniteList · useView · useMediaQuery · useProgram · useGlide
+├─ styles/ global.css · views.css (the five shapes) · updates.css · installs.css
 └─ lib/ keyedStore · filter · iconLoader · stageLabels · silk · scenes · morph · updateText
+        programState · installList · installText · directText · directChoice
 
 scripts/  update-feed.cjs · release.cjs · changelog.cjs
-tests/    npm test — the updater, the release checks, the install identity
+tests/    npm test — the updater, the release checks, the install identity, direct
+          installs (with real, harmless little setups), and what the page says
 .github/workflows/release.yml — a version tag builds and publishes a release
 ```
 
@@ -162,7 +214,7 @@ npm install
 npm run dev       # Vite on :5173 + Electron pointed at it
 npm run dist      # build + package a Windows NSIS installer into release/
 npm run dist:lite # …the same, but with an EMPTY category scaffold
-npm test          # the updater and the release checks, no Electron needed
+npm test          # everything in tests/, no Electron needed (about a minute)
 npm run brand     # regenerate every icon and the setup art from build/brand/sajad-tech.png
 ```
 
@@ -195,7 +247,8 @@ quiet about that version for a day. Settings → Updates has *Check now*.
 
 - Downloads are checked against the SHA-512 in the release; a damaged file is
   thrown away. Only the parts of the setup that changed are downloaded.
-- It never installs while programs are being copied or added to the library.
+- It never installs while programs are being copied, installed, or added to the
+  library.
 - If the setup did not complete (a refused administrator prompt, an
   antivirus), the next start says so and offers to try again.
 - A copy run from a folder it was not installed into (a USB stick) does not
@@ -245,18 +298,10 @@ without UAC and the installed app can add software to it exactly as it does
 when run from source. The resolver falls back to `resourcesPath`, then
 `%LOCALAPPDATA%`, then the project root in development.
 
-## Downloading: the app never runs anything
+## Downloading
 
-The only action is **download**: the selection is copied, unchanged, into the
-user's Downloads folder (`downloads.js` → `library.exportApp`). There used to be
-an *Install* button as well. It executed the file, which for a driver script
-meant a bare command window in front of the technician and everything else
-stuck in the queue behind it — so it was removed, along with the code that
-could start a process. Keep it that way. The processes the app does start are
-all hidden (`windowsHide` is essential — the packaged app has no console, so
-Windows would open one): the PowerShell query on the Device info page, one
-`reg.exe` query at startup to tell an installed copy from a copied folder, and
-the app's own setup when the user presses *Restart and install*.
+What is not marked for direct install is copied, unchanged, into the user's
+Downloads folder (`downloads.js` → `library.exportApp`), and never run.
 
 - Two copies run at a time; the rest wait and can be cancelled.
 - Names are reserved while a copy runs, so two programs that are both called
@@ -265,6 +310,58 @@ the app's own setup when the user presses *Restart and install*.
   mid-download asks first: half a setup file looks exactly like a whole one.
 - The panel opens when a download starts and again when the last one finishes.
   Each finished program has *Open file location*, and the footer opens Downloads.
+
+## Installing directly from the app
+
+What the admin marked is copied to a temporary folder and installed, one program
+after another, without anybody pressing *Next* (`installs.js` and `setup/`).
+
+The app could install once before, and lost it again: it simply executed the
+file, which for a driver script put a bare command window in front of the
+technician and left everything else stuck behind it. Two rules come from that,
+and everything below serves them. **Nothing opens a window that has nothing to
+say**, and **nothing holds up the rest.**
+
+1. **Recognise.** `setupType.js` reads which tool made the setup (Inno Setup,
+   NSIS, Windows Installer, WiX, InstallShield and over a dozen others) and tells
+   it to install without asking, with that tool's own switch.
+2. **Rights.** Windows asks for administrator rights **once per list**, while the
+   first program is still being copied: the .exe is started a second time as a
+   helper without a window (`setupHelper.js`), and every setup that needs the
+   rights runs from there. Setups never run from the app itself. It would stand
+   still while the antivirus reads them.
+3. **Copy ahead.** The next programs are copied while one is being installed. The
+   copies are removed after use.
+4. **Install.** A setup is over when everything it started is over, not when its
+   first process ends. If a window opens after all, `wizard.js` presses the way
+   forward with the choices the setup proposes. A question, a licence offer, a
+   serial number or an error is a decision, and goes to a person.
+5. **The next one.** What installs by itself comes first, what opens a window for
+   somebody last. A setup that needs a decision, or has shown no sign of life for
+   ten minutes, steps aside and the next one starts meanwhile. One that fails says
+   why, and can be tried again or opened by hand.
+
+The install window can be sent to the background at any time. Closing the app
+asks first while something is being installed; a setup that is running is left to
+finish, because ending it would leave half a program behind.
+
+- Only programs that are marked are ever accepted from the page
+  (`Installs.allowed`), and the page never sends a path.
+- Everything the app starts by itself is hidden. `windowsHide` is essential: the
+  packaged app has no console, so Windows would open one.
+- The name of a file is never part of a command. It is passed as an argument or in
+  the environment, and [brackets] in it are not a search pattern.
+- "Stop it" ends the setup and what it started, nothing else. Something at work in
+  the temp folder that nobody saw being started is waited for, but never ended: it
+  may be another setup, opened by hand.
+- The helper joins over a named pipe and has to know a key that is only on its
+  command line. It leaves when the app does.
+- Looking at windows and asking for the rights is done with Windows' own
+  PowerShell. On a PC where that is blocked, a setup is over when its exit code
+  says so, and one that needs administrator rights installs only if the app was
+  started as administrator.
+- Every install and how it ended is in
+  `%APPDATA%\service-flash-usb\logs\installs.log`.
 
 ## The taskbar icon
 

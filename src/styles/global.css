@@ -746,17 +746,17 @@ img {
 /* A slim thumb that only shows while the pointer is over the list. (Not
    scrollbar-width: in current Chromium it overrides these rules and brings
    back the stock scrollbar, arrows and all.) */
-.nav__scroll::-webkit-scrollbar {
+:is(.nav__scroll, .inst__rows, .directs__list)::-webkit-scrollbar {
   width: 8px;
 }
 
-.nav__scroll::-webkit-scrollbar-thumb {
+:is(.nav__scroll, .inst__rows, .directs__list)::-webkit-scrollbar-thumb {
   background: transparent;
   border-width: 2px;
   background-clip: content-box;
 }
 
-.nav__scroll:hover::-webkit-scrollbar-thumb {
+:is(.nav__scroll, .inst__rows, .directs__list):hover::-webkit-scrollbar-thumb {
   background: var(--line-strong);
   background-clip: content-box;
 }
@@ -1134,21 +1134,55 @@ html[dir='rtl'] .chiprow {
 
 /* ── Explore ───────────────────────────────────────────────────────── */
 
-.explore__bar {
+/* Programs, or folders and archives (components/TypeBar.jsx). */
+.typebar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 8px 14px;
   padding: 14px 12px 0;
 }
 
-.explore__hint {
+/* Three words of very different length, so the columns are as wide as the words
+   and the pill is placed on the chosen button itself. */
+.seg.typebar__types {
+  grid-auto-columns: auto;
+  min-width: 0;
+  background: var(--glass-strong);
+}
+
+.typebar__types > .seg__btn.is-on {
+  anchor-name: --chosen-type;
+}
+
+.typebar__types > .seg__pill {
+  position-anchor: --chosen-type;
+  inset-inline: anchor(start) anchor(end);
+  inline-size: auto;
+  transform: none;
+  transition: inset-inline var(--medium);
+}
+
+.typebar__types > .seg__btn {
+  color: var(--text-2);
+}
+
+.typebar__count {
+  margin-inline-start: 7px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.65;
+}
+
+.typebar__hint {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
   font-size: 12px;
   color: var(--text-2);
-  white-space: nowrap;
-  overflow: hidden;
+  text-align: end;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .stream__sentinel {
@@ -1420,6 +1454,10 @@ html[dir='rtl'] .chiprow {
   max-width: 440px;
 }
 
+.empty__action {
+  margin-top: 10px;
+}
+
 .empty--hero {
   padding-top: 96px;
 }
@@ -1635,6 +1673,13 @@ html[dir='rtl'] .drawer {
 .drawer__status--error {
   background: var(--danger-soft);
   color: var(--danger);
+}
+
+.drawer__statusmore {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-2);
+  text-wrap: pretty;
 }
 
 .drawer__tools {
@@ -3112,6 +3157,21 @@ html[dir='rtl'] .toggle.on::after {
   transform: translateX(-18px);
 }
 
+/* One switch for several things, and only some of them are on. */
+.toggle.mixed {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+}
+
+.toggle.mixed::after {
+  background: var(--accent);
+  transform: translateX(9px);
+}
+
+html[dir='rtl'] .toggle.mixed::after {
+  transform: translateX(-9px);
+}
+
 .toggle.disabled {
   opacity: 0.45;
   cursor: not-allowed;
@@ -3584,6 +3644,12 @@ button.info-row:hover .info-val {
     display: none;
   }
   .topbar__sub {
+    display: none;
+  }
+  .typebar {
+    justify-content: space-between;
+  }
+  .typebar__hint {
     display: none;
   }
   .field-row {

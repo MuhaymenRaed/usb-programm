@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 
 /**
  * Updates of the app itself, as the main process sees them.
@@ -12,7 +12,6 @@ const UpdatesContext = createContext(null);
 
 export function UpdatesProvider({ children }) {
   const [state, setState] = useState(null);
-  const [busy, setBusy] = useState(null); // why the last "install" was refused
 
   useEffect(() => {
     const api = window.serviceFlash?.updates;
@@ -30,28 +29,17 @@ export function UpdatesProvider({ children }) {
     };
   }, []);
 
-  // The reason lasts as long as the question does.
-  useEffect(() => {
-    if (state?.status !== 'ready') setBusy(null);
-  }, [state?.status]);
-
-  const install = useCallback(async () => {
-    const result = await window.serviceFlash?.updates?.install();
-    setBusy(result?.busy || null);
-  }, []);
-
   const value = useMemo(() => {
     const api = window.serviceFlash?.updates;
     return {
       state,
-      busy,
       check: () => api?.check(),
       download: () => api?.download(),
       cancel: () => api?.cancel(),
       later: () => api?.later(),
-      install,
+      install: () => api?.install(),
     };
-  }, [state, busy, install]);
+  }, [state]);
 
   return <UpdatesContext.Provider value={value}>{children}</UpdatesContext.Provider>;
 }

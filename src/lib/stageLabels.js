@@ -1,5 +1,8 @@
 /** Shared download vocabulary for the row, the downloads panel and the drawer. */
 
+/** Not over yet. */
+export const ACTIVE_STAGES = new Set(['queued', 'preparing', 'copying']);
+
 const STAGE_LABEL = {
   queued: { en: 'Waiting', ar: 'في الانتظار' },
   preparing: { en: 'Preparing', ar: 'جارٍ التحضير' },
@@ -33,6 +36,12 @@ export function inlineSize(bytes) {
   const size = formatSize(bytes);
   return size && `\u2066${size}\u2069`;
 }
+
+/**
+ * A name or a quote inside a sentence. It keeps its own direction: without this,
+ * "Notepad++" reads "++Notepad" in the middle of an Arabic line.
+ */
+export const inlineText = (text) => `\u2068${text}\u2069`;
 
 /** Why a download failed, as a sentence a technician can act on. */
 function failureReason(raw, lang) {

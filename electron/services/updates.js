@@ -26,6 +26,8 @@ const path = require('path');
  *   current   the version running now        version   the new one
  *   error     { code, step }, step: check | download | install
  *   later     "Later" was pressed: do not bring it up by itself for now
+ *   busy      what installing it has to wait for, for as long as it does:
+ *             installs | downloads | library
  *
  * Nothing here needs Electron, so tests/updates.test.cjs drives all of it with a
  * stand-in for the engine.
@@ -158,7 +160,7 @@ class Updates {
    * @param {object}   options.log            { info, warn, error }
    * @param {string}   options.file           where a few facts are remembered
    * @param {function} options.busy           () => what must not be interrupted,
-   *        or null: 'downloads' | 'library'
+   *        or null: 'installs' | 'downloads' | 'library'
    * @param {function} options.isOnline       () => false when there is certainly
    *        no connection
    * @param {function} options.beforeInstall  ({ version }) => Promise, the last
@@ -191,6 +193,7 @@ class Updates {
       speed: 0,
       error: null,
       later: false,
+      busy: null,
       updatedFrom: null,
     };
 
@@ -207,6 +210,7 @@ class Updates {
     this.token = null; // cancels the download under way
     this.moved = 0; //    when it last made progress
     this.setup = null; // the downloaded file
+    this.waiting = null; // looks whether what is in the way is over
     this.stayOpen = false;
   }
 
@@ -281,6 +285,7 @@ class Updates {
 
   stop() {
     clearTimeout(this.timer);
+    clearInterval(this.waiting);
     this.token?.cancel();
   }
 
@@ -504,16 +509,17 @@ class Updates {
   async install() {
     if (this.state.status !== 'ready') return { ok: false };
     const busy = this.busy();
-    if (busy) return { ok: false, busy };
+    if (busy) return this.waitFor(busy);
+    clearInterval(this.waiting);
 
     const { current, version, notes } = this.state;
     if (!this.setup || !fs.existsSync(this.setup)) {
       this.log.error('The downloaded setup is no longer there');
-      this.set({ status: 'error', error: { code: 'removed', step: 'download' } });
+      this.set({ status: 'error', error: { code: 'removed', step: 'download' }, busy: null });
       return { ok: false };
     }
 
-    this.set({ status: 'installing' });
+    this.set({ status: 'installing', busy: null });
     try {
       await this.beforeInstall({ version });
     } catch (err) {
@@ -521,10 +527,7 @@ class Updates {
     }
     // A copy may have been started while that was going on.
     const late = this.busy();
-    if (late) {
-      this.set({ status: 'ready' });
-      return { ok: false, busy: late };
-    }
+    if (late) return this.waitFor(late);
 
     this.remember({ install: { from: current, to: version, notes, at: new Date().toISOString() } });
     this.log.info(`Installing ${version} over ${current}`);
@@ -533,6 +536,22 @@ class Updates {
     // installed for everyone on the PC.
     this.getEngine().quitAndInstall(true, true);
     return { ok: true };
+  }
+
+  /**
+   * Says what has to be over first — and stops saying so when it is. Whatever that
+   * is does not report here, so this looks every second, only for as long as the
+   * reason is on the screen.
+   */
+  waitFor(busy) {
+    clearInterval(this.waiting);
+    this.set({ status: 'ready', busy });
+    this.waiting = setInterval(() => {
+      const still = this.busy();
+      if (!still) clearInterval(this.waiting);
+      if (still !== this.state.busy) this.set({ busy: still });
+    }, SECOND);
+    return { ok: false, busy };
   }
 
   /** The engine reports every failure here too; only this one has no other way. */

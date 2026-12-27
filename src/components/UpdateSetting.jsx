@@ -8,11 +8,11 @@ import UpdateNotes from './UpdateNotes.jsx';
 /** The Updates row in Settings: where things stand, and the next step. */
 export default function UpdateSetting() {
   const { t, lang } = useLang();
-  const { state, busy, check, download, cancel, install } = useUpdates();
+  const { state, check, download, cancel, install } = useUpdates();
   if (!state) return null;
 
   const ar = lang === 'ar';
-  const { status, error, checking } = state;
+  const { status, error, checking, busy } = state;
 
   let action = null;
   if (status === 'available') action = { label: ar ? 'تحديث الآن' : 'Update now', icon: 'ti-download', run: download };

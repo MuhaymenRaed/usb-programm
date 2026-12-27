@@ -4,14 +4,12 @@ const { CancellationToken } = require('./cancellationToken');
 const { JobQueue } = require('./jobQueue');
 
 /**
- * Downloads — the one thing the app does with a program.
+ * Downloads — copies out of the library, and nothing else.
  * ─────────────────────────────────────────────────────────────────────────────
  * Whatever is selected is copied, unchanged, from the library into the user's
- * Downloads folder. The app never runs anything. It used to offer "Install" as
- * well, which meant executing the file: for a driver script that put a bare
- * command window in front of the technician and held up everything queued
- * behind it. Now the files land in Downloads and the technician opens what they
- * want from there.
+ * Downloads folder, and the technician opens what they want from there. Nothing
+ * is ever run here. Programs the admin wants installed by the app itself take
+ * the other way, through installs.js.
  *
  * Every state change goes out through `emit` as plain data — a stage and some
  * numbers, never a sentence — so the interface can word it in its own language:

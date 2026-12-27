@@ -5,6 +5,24 @@ release on GitHub and shown in the app under "What's new" — the English
 section to English users, the Arabic section to Arabic users. See
 [docs/RELEASING.md](docs/RELEASING.md).
 
+## 2.4.0
+
+### English
+
+- Programs can now be installed directly from the app. Switch on "Install directly from the app" for the ones you want.
+- Select several and press "Install all". Windows asks for permission once, then they install by themselves, one after another.
+- A new window follows every program until it is installed, and can go on in the background.
+- "Direct install" on the Library page switches it on for one program, a category or all of them.
+- Show only programs, or only folders and archives, and select all of them with one button.
+
+### العربية
+
+- يمكن الآن تثبيت البرامج مباشرة من التطبيق. فعّل «تثبيته مباشرة من التطبيق» لما تريد منها.
+- حدّد عدة برامج واضغط «تثبيت الكل». يطلب ويندوز الإذن مرة واحدة، ثم تُثبَّت من تلقاء نفسها واحداً بعد آخر.
+- نافذة جديدة تتابع كل برنامج حتى يكتمل تثبيته، ويمكن أن تعمل في الخلفية.
+- زر «التثبيت المباشر» في صفحة المكتبة يفعّله لبرنامج واحد أو لفئة أو للكل.
+- اعرض البرامج وحدها، أو المجلدات والملفات المضغوطة وحدها، وحدّدها كلها بزر واحد.
+
 ## 2.3.3
 
 ### English

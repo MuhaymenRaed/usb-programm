@@ -195,7 +195,7 @@ in the repository.
 | When to look, download, install; errors | `electron/services/updates.js` |
 | How often, how long "Later" lasts | `electron/updateConfig.js` |
 | Is this an installed copy | `electron/services/installedCopy.js` |
-| The log | `electron/services/updateLog.js` |
+| The log | `electron/services/logFile.js` |
 | Bridge to the page (only "go" commands) | `electron/preload.js` → `updates` |
 | The card and the Settings row | `src/components/UpdateCard.jsx`, `UpdateSetting.jsx` |
 | Wording, English and Arabic | `src/lib/updateText.js` |
